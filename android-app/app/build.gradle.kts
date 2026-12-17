@@ -15,11 +15,12 @@ android {
         versionCode = 4
         versionName = "0.4.0-dev"
         ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            abiFilters += listOf("arm64-v8a")
         }
         externalNativeBuild {
             cmake {
                 cppFlags += listOf("-std=c++17", "-fexceptions", "-frtti")
+                arguments += listOf("-DOCCT_ROOT=" + (System.getenv("OCCT_ROOT") ?: ""))
             }
         }
     }
