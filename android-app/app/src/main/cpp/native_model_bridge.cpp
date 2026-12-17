@@ -3,7 +3,14 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <memory>
+#include <mutex>
 #include <string>
+
+#ifdef MOULD3R_WITH_OCCT
+#include "geometry/FileImporter.h"
+#include <opencascade/Standard_Failure.hxx>
+#endif
 
 namespace {
 std::string toUtf8(JNIEnv* env, jstring value) {
@@ -20,15 +27,18 @@ std::string lower(std::string value) {
         [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return value;
 }
+
+#ifdef MOULD3R_WITH_OCCT
+std::mutex g_modelMutex;
+std::unique_ptr<FileImporter::ImportResult> g_lastImportedModel;
+#endif
 }
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_mould3r_android_NativeModelBridge_inspectLocalFile(
     JNIEnv* env, jobject /* thiz */, jstring pathValue) {
     const std::string path = toUtf8(env, pathValue);
-    if (path.empty()) {
-        return env->NewStringUTF("No local file path was supplied.");
-    }
+    if (path.empty()) return env->NewStringUTF("No local file path was supplied.");
 
     try {
         const std::filesystem::path filePath(path);
@@ -43,13 +53,46 @@ Java_com_mould3r_android_NativeModelBridge_inspectLocalFile(
             return env->NewStringUTF("Unsupported model extension.");
         }
 
+#ifdef MOULD3R_WITH_OCCT
+        FileImporter importer;
+        auto imported = importer.ImportAuto(path, 0.1, 0.5, true);
+        if (!imported.ok() || imported.meshes.empty()) {
+            const std::string message = imported.error.empty()
+                ? "Importer returned no mesh data." : imported.error;
+            return env->NewStringUTF(message.c_str());
+        }
+
+        const auto& mesh = imported.meshes.front();
+        const size_t vertexCount = mesh.vertices.size() / 3;
+        const size_t triangleCount = mesh.indices.size() / 3;
+        const std::string message =
+            "Import successful · vertices=" + std::to_string(vertexCount) +
+            " · triangles=" + std::to_string(triangleCount) +
+            " · BREP=" + (imported.hasShape ? std::string("retained") : std::string("not available"));
+
+        {
+            std::lock_guard<std::mutex> lock(g_modelMutex);
+            g_lastImportedModel = std::make_unique<FileImporter::ImportResult>(std::move(imported));
+        }
+        return env->NewStringUTF(message.c_str());
+#else
         const auto bytes = std::filesystem::file_size(filePath);
         const std::string message =
-            "Native ARM64 bridge reached file · " + std::to_string(bytes) +
-            " bytes. OCCT geometry importer is not linked yet.";
+            "Native file handoff OK · " + std::to_string(bytes) +
+            " bytes. Build with OCCT_ROOT to enable geometry import.";
         return env->NewStringUTF(message.c_str());
-    } catch (const std::exception& error) {
-        const std::string message = std::string("Native file check failed: ") + error.what();
+#endif
+    }
+#ifdef MOULD3R_WITH_OCCT
+    catch (const Standard_Failure& error) {
+        const char* detail = error.GetMessageString();
+        const std::string message = std::string("OpenCascade import failed: ") +
+            (detail ? detail : "unknown OCCT error");
+        return env->NewStringUTF(message.c_str());
+    }
+#endif
+    catch (const std::exception& error) {
+        const std::string message = std::string("Native import failed: ") + error.what();
         return env->NewStringUTF(message.c_str());
     }
 }
