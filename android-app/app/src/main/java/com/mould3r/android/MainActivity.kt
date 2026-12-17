@@ -36,8 +36,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.io.File
+import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -48,10 +52,21 @@ class MainActivity : ComponentActivity() {
                 surface = Color(0xFF191E25)
             )) {
                 Mould3rHome(
-                    displayName = { uri -> queryDisplayName(uri) }
+                    displayName = { uri -> queryDisplayName(uri) },
+                    cacheDocument = { uri, done ->
+                        ioExecutor.execute {
+                            val result = runCatching { ModelDocumentCache.copyToCache(this, uri) }
+                            runOnUiThread { done(result) }
+                        }
+                    }
                 )
             }
         }
+    }
+
+    override fun onDestroy() {
+        ioExecutor.shutdown()
+        super.onDestroy()
     }
 
     private fun queryDisplayName(uri: Uri): String {
@@ -68,15 +83,35 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Mould3rHome(displayName: (Uri) -> String) {
+private fun Mould3rHome(
+    displayName: (Uri) -> String,
+    cacheDocument: (Uri, (Result<ModelDocumentCache.CachedModel>) -> Unit) -> Unit
+) {
     var selectedModel by remember { mutableStateOf<Uri?>(null) }
     var selectedName by remember { mutableStateOf<String?>(null) }
+    var cachedPath by remember { mutableStateOf<String?>(null) }
+    var importStatus by remember { mutableStateOf("No model loaded") }
+    var isCopying by remember { mutableStateOf(false) }
+
     val openModel = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             selectedModel = uri
             selectedName = displayName(uri)
+            cachedPath = null
+            importStatus = "Copying model into app storage…"
+            isCopying = true
+            cacheDocument(uri) { result ->
+                result.onSuccess { model ->
+                    cachedPath = model.file.absolutePath
+                    selectedName = model.displayName
+                    importStatus = "Local copy ready · ${model.sizeBytes / 1024} KB"
+                }.onFailure { error ->
+                    importStatus = error.message ?: "Could not read selected file"
+                }
+                isCopying = false
+            }
         }
     }
 
@@ -91,7 +126,7 @@ private fun Mould3rHome(displayName: (Uri) -> String) {
                         fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                     Text("Mould design studio", fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
                 }
-                Text("0.2 DEV", color = MaterialTheme.colorScheme.secondary, fontSize = 11.sp)
+                Text("0.3 DEV", color = MaterialTheme.colorScheme.secondary, fontSize = 11.sp)
             }
 
             Box(
@@ -111,8 +146,8 @@ private fun Mould3rHome(displayName: (Uri) -> String) {
                     Spacer(Modifier.height(18.dp))
                     Text("3D workspace", fontSize = 19.sp, fontWeight = FontWeight.Medium)
                     Text(
-                        if (selectedName == null) "Select a model to begin"
-                        else "File selected — geometry engine not connected",
+                        if (cachedPath == null) "Select a model to prepare it for the geometry engine"
+                        else "Model copied to app storage · geometry engine pending",
                         color = Color(0xFF9AA6B5), fontSize = 13.sp
                     )
                     if (selectedName != null) {
@@ -125,11 +160,13 @@ private fun Mould3rHome(displayName: (Uri) -> String) {
 
             Button(
                 onClick = { openModel.launch(arrayOf("*/*")) },
+                enabled = !isCopying,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF29496B))
             ) {
-                Text(if (selectedModel == null) "Open STEP / STL / OBJ file" else "Choose another model",
+                Text(if (isCopying) "Preparing model…" else if (selectedModel == null)
+                    "Open STEP / STL / OBJ file" else "Choose another model",
                     fontWeight = FontWeight.SemiBold)
             }
 
@@ -137,10 +174,11 @@ private fun Mould3rHome(displayName: (Uri) -> String) {
                 Text("PROJECT", color = MaterialTheme.colorScheme.secondary,
                     fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
                 StatusRow("File picker", "Android storage access ready")
+                StatusRow("Local model copy", importStatus)
                 StatusRow("STEP / STL / OBJ parsing", "Native engine pending")
                 StatusRow("3D viewport and mould tools", "Porting phase")
             }
-            Text("File selection is enabled. Model parsing and CAD operations are not connected yet.",
+            Text("The selected document is copied to private app storage. Geometry parsing and CAD operations are not connected yet.",
                 color = Color(0xFF7F8B99), fontSize = 11.sp)
         }
     }
