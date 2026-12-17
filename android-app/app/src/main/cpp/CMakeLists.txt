@@ -18,9 +18,9 @@ if(DEFINED OCCT_ROOT AND EXISTS "${OCCT_ROOT}/include/opencascade/STEPControl_Re
     )
     FetchContent_MakeAvailable(glm)
 
-    file(GLOB OCCT_LIBRARIES "${OCCT_ROOT}/lib/libTK*.so")
+    file(GLOB OCCT_LIBRARIES "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/arm64-v8a/libTK*.so")
     if(NOT OCCT_LIBRARIES)
-        message(FATAL_ERROR "No OpenCascade shared libraries found in ${OCCT_ROOT}/lib")
+        message(FATAL_ERROR "No OpenCascade shared libraries found in app/src/main/jniLibs/arm64-v8a")
     endif()
 
     target_sources(mould3r_native PRIVATE
