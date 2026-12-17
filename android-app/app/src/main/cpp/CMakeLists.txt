@@ -4,6 +4,37 @@ project(mould3r_android_native LANGUAGES CXX)
 add_library(mould3r_native SHARED
     native_model_bridge.cpp
 )
-
 target_compile_features(mould3r_native PRIVATE cxx_std_17)
-target_compile_options(mould3r_native PRIVATE -Wall -Wextra -Wpedantic)
+target_compile_options(mould3r_native PRIVATE -Wall -Wextra -Wpedantic -fexceptions -frtti)
+
+# The ordinary APK workflow can still build the shell without OCCT. The
+# dedicated OCCT workflow supplies OCCT_ROOT and enables the real importer.
+if(DEFINED OCCT_ROOT AND EXISTS "${OCCT_ROOT}/include/opencascade/STEPControl_Reader.hxx")
+    include(FetchContent)
+    set(GLM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(glm
+        URL https://github.com/g-truc/glm/archive/refs/tags/1.0.1.tar.gz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_MakeAvailable(glm)
+
+    file(GLOB OCCT_LIBRARIES "${OCCT_ROOT}/lib/libTK*.so")
+    if(NOT OCCT_LIBRARIES)
+        message(FATAL_ERROR "No OpenCascade shared libraries found in ${OCCT_ROOT}/lib")
+    endif()
+
+    target_sources(mould3r_native PRIVATE
+        geometry/FileImporter.cpp
+        geometry/MeshSimplify.cpp
+        geometry/MeshImportSettingsAndroid.cpp
+    )
+    target_include_directories(mould3r_native PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/geometry"
+        "${OCCT_ROOT}/include"
+    )
+    target_link_libraries(mould3r_native PRIVATE glm::glm ${OCCT_LIBRARIES})
+    target_compile_definitions(mould3r_native PRIVATE MOULD3R_WITH_OCCT=1)
+    message(STATUS "Mould3r Android geometry importer enabled: ${OCCT_ROOT}")
+else()
+    message(WARNING "OCCT_ROOT not supplied; building file-handoff-only native bridge")
+endif()
