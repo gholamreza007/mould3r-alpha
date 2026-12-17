@@ -38,11 +38,12 @@ jobs:
           tar -xzf occt.tar.gz
 
       - name: Configure OpenCascade for Android ARM64
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
         run: |
           NDK="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
-          cmake -S OCCT-7.9.3 -B build/occt-arm64 -G Ninja \
+          OCCT_SRC="$(find . -maxdepth 1 -type d -name 'OCCT-*' -print -quit)"
+          test -n "$OCCT_SRC"
+          echo "Using OpenCascade source: $OCCT_SRC"
+          cmake -S "$OCCT_SRC" -B build/occt-arm64 -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-26 \
