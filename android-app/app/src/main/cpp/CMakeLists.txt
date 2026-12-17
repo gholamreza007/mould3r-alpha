@@ -32,6 +32,7 @@ if(DEFINED OCCT_ROOT AND EXISTS "${OCCT_ROOT}/include/opencascade/STEPControl_Re
     target_include_directories(mould3r_native PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/geometry"
         "${OCCT_ROOT}/include"
+        "${OCCT_ROOT}/include/opencascade"
     )
     target_link_libraries(mould3r_native PRIVATE glm::glm ${OCCT_LIBRARIES})
     target_compile_definitions(mould3r_native PRIVATE MOULD3R_WITH_OCCT=1)
