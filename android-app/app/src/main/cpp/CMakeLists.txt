@@ -13,8 +13,9 @@ if(DEFINED OCCT_ROOT AND EXISTS "${OCCT_ROOT}/include/opencascade/STEPControl_Re
     include(FetchContent)
     set(GLM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     FetchContent_Declare(glm
-        URL https://github.com/g-truc/glm/archive/refs/tags/1.0.1.tar.gz
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        GIT_REPOSITORY https://github.com/g-truc/glm.git
+        GIT_TAG 1.0.1
+        GIT_SHALLOW TRUE
     )
     FetchContent_MakeAvailable(glm)
 
