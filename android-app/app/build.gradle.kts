@@ -7,6 +7,7 @@ plugins {
 android {
     namespace = "com.mould3r.android"
     compileSdk = 35
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.mould3r.android"
