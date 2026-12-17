@@ -30,3 +30,13 @@ The README documents STEP/STL/OBJ import, fixture placement, sprue/runner/gate/v
 ## User-facing scope
 
 The long-term target is a specialist mould-design tool, with the upstream injection-mould workflows retained where practical and later extensions for multi-part tooling and investment-casting wax moulds. No such additional wax-mould functionality is claimed to exist in the current upstream source.
+
+
+## Android native bridge milestone
+
+The Android app now has an NDK/CMake shared-library target and a Kotlin/JNI boundary.
+The current native bridge verifies that a selected STEP/STP/STL/OBJ document was copied
+to app-private storage and reports its byte size. This is deliberately only a file-handoff
+smoke test: it does not parse geometry. The next native milestone is to build and package
+OpenCascade for Android ARM64, then connect the existing FileImporter implementation
+without wxWidgets or the desktop OpenGL canvas.
