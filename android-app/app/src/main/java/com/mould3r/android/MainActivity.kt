@@ -106,7 +106,11 @@ private fun Mould3rHome(
                 result.onSuccess { model ->
                     cachedPath = model.file.absolutePath
                     selectedName = model.displayName
-                    importStatus = "Local copy ready · ${model.sizeBytes / 1024} KB"
+                    importStatus = runCatching {
+                        NativeModelBridge.inspectLocalFile(model.file.absolutePath)
+                    }.getOrElse { error ->
+                        "Native bridge unavailable: ${error.message ?: "load failed"}"
+                    }
                 }.onFailure { error ->
                     importStatus = error.message ?: "Could not read selected file"
                 }
@@ -175,7 +179,7 @@ private fun Mould3rHome(
                     fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
                 StatusRow("File picker", "Android storage access ready")
                 StatusRow("Local model copy", importStatus)
-                StatusRow("STEP / STL / OBJ parsing", "Native engine pending")
+                StatusRow("STEP / STL / OBJ parsing", "OpenCascade importer pending")
                 StatusRow("3D viewport and mould tools", "Porting phase")
             }
             Text("The selected document is copied to private app storage. Geometry parsing and CAD operations are not connected yet.",
