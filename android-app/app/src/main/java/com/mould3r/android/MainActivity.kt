@@ -1,8 +1,12 @@
 package com.mould3r.android
 
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,11 +19,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -37,14 +47,39 @@ class MainActivity : ComponentActivity() {
                 background = Color(0xFF101318),
                 surface = Color(0xFF191E25)
             )) {
-                Mould3rHome()
+                Mould3rHome(
+                    displayName = { uri -> queryDisplayName(uri) }
+                )
             }
         }
+    }
+
+    private fun queryDisplayName(uri: Uri): String {
+        var name = uri.lastPathSegment ?: "Selected model"
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (index >= 0) name = cursor.getString(index) ?: name
+                }
+            }
+        return name
     }
 }
 
 @Composable
-private fun Mould3rHome() {
+private fun Mould3rHome(displayName: (Uri) -> String) {
+    var selectedModel by remember { mutableStateOf<Uri?>(null) }
+    var selectedName by remember { mutableStateOf<String?>(null) }
+    val openModel = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            selectedModel = uri
+            selectedName = displayName(uri)
+        }
+    }
+
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier.fillMaxSize().padding(20.dp),
@@ -56,7 +91,7 @@ private fun Mould3rHome() {
                         fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                     Text("Mould design studio", fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
                 }
-                Text("0.1 DEV", color = MaterialTheme.colorScheme.secondary, fontSize = 11.sp)
+                Text("0.2 DEV", color = MaterialTheme.colorScheme.secondary, fontSize = 11.sp)
             }
 
             Box(
@@ -75,19 +110,37 @@ private fun Mould3rHome() {
                     }
                     Spacer(Modifier.height(18.dp))
                     Text("3D workspace", fontSize = 19.sp, fontWeight = FontWeight.Medium)
-                    Text("Geometry viewport is being ported",
-                        color = Color(0xFF9AA6B5), fontSize = 13.sp)
+                    Text(
+                        if (selectedName == null) "Select a model to begin"
+                        else "File selected — geometry engine not connected",
+                        color = Color(0xFF9AA6B5), fontSize = 13.sp
+                    )
+                    if (selectedName != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(selectedName!!, color = MaterialTheme.colorScheme.secondary,
+                            fontSize = 12.sp, maxLines = 2)
+                    }
                 }
+            }
+
+            Button(
+                onClick = { openModel.launch(arrayOf("*/*")) },
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF29496B))
+            ) {
+                Text(if (selectedModel == null) "Open STEP / STL / OBJ file" else "Choose another model",
+                    fontWeight = FontWeight.SemiBold)
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("PROJECT", color = MaterialTheme.colorScheme.secondary,
                     fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                StatusRow("Native geometry engine", "Integration in progress")
-                StatusRow("STEP / STL import", "Not connected yet")
-                StatusRow("Mould tools", "Porting phase")
+                StatusRow("File picker", "Android storage access ready")
+                StatusRow("STEP / STL / OBJ parsing", "Native engine pending")
+                StatusRow("3D viewport and mould tools", "Porting phase")
             }
-            Text("This is an early Android shell. No CAD operations are enabled yet.",
+            Text("File selection is enabled. Model parsing and CAD operations are not connected yet.",
                 color = Color(0xFF7F8B99), fontSize = 11.sp)
         }
     }
