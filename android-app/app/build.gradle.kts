@@ -20,7 +20,7 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags += listOf("-std=c++17", "-fexceptions", "-frtti")
-                arguments += listOf("-DOCCT_ROOT=" + (System.getenv("OCCT_ROOT") ?: ""))
+                arguments += listOf("-DANDROID_STL=c++_shared", "-DOCCT_ROOT=" + (System.getenv("OCCT_ROOT") ?: ""))
             }
         }
     }
