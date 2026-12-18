@@ -131,6 +131,7 @@ Java_com_mould3r_android_NativeModelBridge_inspectLocalFile(
         {
             std::lock_guard<std::mutex> lock(g_modelMutex);
             g_lastImportedModel = std::make_unique<FileImporter::ImportResult>(std::move(imported));
+            g_splitSolids.clear();
         }
         return env->NewStringUTF(message.c_str());
 #else
