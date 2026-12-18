@@ -3,8 +3,8 @@ package com.mould3r.android
 /**
  * JNI boundary for the portable C++ geometry layer.
  * The Android ARM64 target uses OpenCascade 7.9.3 to import STEP/STP, STL and
- * OBJ files. Imported mesh statistics are returned to the UI; interactive
- * viewport access to the retained BREP is still under development.
+ * OBJ files. Imported meshes, STEP face identifiers, and selected-face boundary curves
+ * are exposed to the Android viewport through JNI.
  */
 object NativeModelBridge {
     init {
