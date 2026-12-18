@@ -18,6 +18,9 @@
 #include <opencascade/TopoDS_Face.hxx>
 #include <opencascade/TopoDS_Edge.hxx>
 #include <opencascade/TopExp_Explorer.hxx>
+#include <opencascade/TopExp.hxx>
+#include <opencascade/TopTools_IndexedDataMapOfShapeListOfShape.hxx>
+#include <opencascade/TopTools_ListIteratorOfListOfShape.hxx>
 #include <opencascade/TopTools_IndexedMapOfShape.hxx>
 #include <opencascade/BRepAlgoAPI_Splitter.hxx>
 #include <opencascade/BRepBndLib.hxx>
@@ -67,6 +70,7 @@ std::unique_ptr<FileImporter::ImportResult> g_lastImportedModel;
 std::vector<TopoDS_Shape> g_splitSolids;
 std::vector<float> g_undercutCandidatePoints;
 std::vector<jint> g_undercutCandidateFaceIds;
+std::vector<jint> g_undercutCandidateRegionIds;
 
 bool triangulateShape(const TopoDS_Shape& shape, std::vector<float>& vertices, std::vector<uint32_t>& indices) {
     BRepMesh_IncrementalMesh mesher(shape, 0.1, Standard_False, 0.5, Standard_True);
@@ -145,6 +149,7 @@ Java_com_mould3r_android_NativeModelBridge_inspectLocalFile(
             g_splitSolids.clear();
             g_undercutCandidatePoints.clear();
             g_undercutCandidateFaceIds.clear();
+            g_undercutCandidateRegionIds.clear();
         }
         return env->NewStringUTF(message.c_str());
 #else
@@ -355,6 +360,7 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
     std::lock_guard<std::mutex> lock(g_modelMutex);
     g_undercutCandidatePoints.clear();
     g_undercutCandidateFaceIds.clear();
+    g_undercutCandidateRegionIds.clear();
     if (!g_lastImportedModel || !g_lastImportedModel->hasShape ||
         g_lastImportedModel->shape.IsNull()) {
         return env->NewStringUTF("Load a STEP model before analysing undercuts.");
@@ -508,9 +514,66 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
         if (sampledPoints == 0) {
             return env->NewStringUTF("No usable interior face samples were found.");
         }
+        // Group candidate faces into edge-connected regions. Faces touching only
+        // at a vertex remain separate, which is more useful for side-core planning.
+        std::vector<jint> candidateRegionIds(candidateFaceIds.size(), 0);
+        int candidateRegionCount = 0;
+        if (!candidateFaceIds.empty()) {
+            TopTools_IndexedMapOfShape faceMap;
+            TopExp::MapShapes(shape, TopAbs_FACE, faceMap);
+            std::vector<int> candidateIndexByFace(static_cast<size_t>(faceMap.Extent()) + 1, -1);
+            for (size_t i = 0; i < candidateFaceIds.size(); ++i) {
+                const jint faceId = candidateFaceIds[i];
+                if (faceId > 0 && static_cast<size_t>(faceId) < candidateIndexByFace.size())
+                    candidateIndexByFace[static_cast<size_t>(faceId)] = static_cast<int>(i);
+            }
+
+            std::vector<size_t> parent(candidateFaceIds.size());
+            for (size_t i = 0; i < parent.size(); ++i) parent[i] = i;
+            auto findRoot = [&parent](size_t value) {
+                size_t root = value;
+                while (parent[root] != root) root = parent[root];
+                while (parent[value] != value) {
+                    const size_t next = parent[value];
+                    parent[value] = root;
+                    value = next;
+                }
+                return root;
+            };
+            auto unite = [&parent, &findRoot](size_t a, size_t b) {
+                const size_t rootA = findRoot(a);
+                const size_t rootB = findRoot(b);
+                if (rootA != rootB) parent[rootB] = rootA;
+            };
+
+            TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
+            TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
+            for (Standard_Integer edgeIndex = 1; edgeIndex <= edgeFaces.Extent(); ++edgeIndex) {
+                std::vector<size_t> adjacentCandidates;
+                const TopTools_ListOfShape& adjacentFaces = edgeFaces.FindFromIndex(edgeIndex);
+                for (TopTools_ListIteratorOfListOfShape faceIt(adjacentFaces);
+                     faceIt.More(); faceIt.Next()) {
+                    const Standard_Integer faceId = faceMap.FindIndex(faceIt.Value());
+                    if (faceId <= 0 || static_cast<size_t>(faceId) >= candidateIndexByFace.size()) continue;
+                    const int candidateIndex = candidateIndexByFace[static_cast<size_t>(faceId)];
+                    if (candidateIndex >= 0) adjacentCandidates.push_back(static_cast<size_t>(candidateIndex));
+                }
+                for (size_t i = 1; i < adjacentCandidates.size(); ++i)
+                    unite(adjacentCandidates[0], adjacentCandidates[i]);
+            }
+
+            std::vector<size_t> rootToRegion(candidateFaceIds.size(), 0);
+            for (size_t i = 0; i < candidateFaceIds.size(); ++i) {
+                const size_t root = findRoot(i);
+                if (rootToRegion[root] == 0) rootToRegion[root] = static_cast<size_t>(++candidateRegionCount);
+                candidateRegionIds[i] = static_cast<jint>(rootToRegion[root]);
+            }
+        }
+
         const double averageDraft = totalDraft / sampledPoints;
         g_undercutCandidatePoints = std::move(candidatePoints);
         g_undercutCandidateFaceIds = std::move(candidateFaceIds);
+        g_undercutCandidateRegionIds = std::move(candidateRegionIds);
         const std::string message =
             "Pull " + std::string(pullAxis == 0 ? "X" : pullAxis == 1 ? "Y" : "Z") +
             " | faces=" + std::to_string(analysedFaces) +
@@ -525,6 +588,9 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
             std::to_string(averageDraft) + "/" + std::to_string(maximumDraft) + " deg" +
             " | below 3/1 deg=" + std::to_string(lowDraftPoints) + "/" +
             std::to_string(nearZeroDraftPoints) +
+            " | candidate faces/edge-connected regions=" +
+            std::to_string(g_undercutCandidateFaceIds.size()) + "/" +
+            std::to_string(candidateRegionCount) +
             " | grid=7x7, face candidate threshold>=20% blocked samples" +
             ". Screening: ray occlusion is a side-action candidate, not a complete mouldability proof.";
         return env->NewStringUTF(message.c_str());
