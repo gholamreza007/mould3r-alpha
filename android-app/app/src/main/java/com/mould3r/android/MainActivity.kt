@@ -23,6 +23,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -116,6 +117,8 @@ private fun Mould3rHome(
     var boundaryEdges by remember { mutableStateOf(floatArrayOf()) }
     var boundaryStatus by remember { mutableStateOf("") }
     var selectedTriangleIndex by remember { mutableStateOf(intArrayOf()) }
+    var partingPlaneAxis by remember { mutableStateOf(2) }
+    var partingPlaneOffset by remember { mutableStateOf(0f) }
     var importStatus by remember { mutableStateOf("No model loaded") }
     var isCopying by remember { mutableStateOf(false) }
     var viewport by remember { mutableStateOf<ModelViewport?>(null) }
@@ -185,6 +188,8 @@ private fun Mould3rHome(
                             }
                             view.setMesh(meshVertices, meshIndices, meshFaceIds)
                             view.setBoundaryEdges(boundaryEdges)
+                            view.setPartingPlane(partingPlaneAxis, partingPlaneOffset)
+                            view.setPartingPlane(partingPlaneAxis, partingPlaneOffset)
                         } },
                         update = { view ->
                             viewport = view
@@ -249,6 +254,54 @@ private fun Mould3rHome(
                             Text("Reset")
                         }
                     }
+                }
+            }
+
+
+            if (importSucceeded && meshVertices.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .background(Color(0xFF171D27), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("PARTING PLANE", color = MaterialTheme.colorScheme.secondary,
+                            fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f))
+                        Text(
+                            "Normal: " + listOf("X", "Y", "Z")[partingPlaneAxis] +
+                                " · Offset: " + String.format("%.2f", partingPlaneOffset),
+                            color = Color(0xFFB8A0E8), fontSize = 11.sp
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("X", "Y", "Z").forEachIndexed { index, label ->
+                            Button(
+                                onClick = {
+                                    partingPlaneAxis = index
+                                    viewport?.setPartingPlane(index, partingPlaneOffset)
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (partingPlaneAxis == index)
+                                        Color(0xFF654B8B) else Color(0xFF293342)
+                                ),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                    horizontal = 18.dp, vertical = 6.dp
+                                )
+                            ) { Text(label) }
+                        }
+                    }
+                    Slider(
+                        value = partingPlaneOffset,
+                        onValueChange = {
+                            partingPlaneOffset = it
+                            viewport?.setPartingPlane(partingPlaneAxis, it)
+                        },
+                        valueRange = -0.9f..0.9f
+                    )
+                    Text("Purple outline is a preview plane across the model bounds; it does not split the solid yet.",
+                        color = Color(0xFF8794A5), fontSize = 10.sp)
                 }
             }
 
