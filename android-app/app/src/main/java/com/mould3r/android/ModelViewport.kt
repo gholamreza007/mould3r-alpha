@@ -53,8 +53,8 @@ class ModelViewport(context: Context) : GLSurfaceView(context) {
         queueEvent { modelRenderer.setUndercutCandidatePoints(points) }
     }
 
-    fun setUndercutCandidateFaceIds(faceIds: IntArray) {
-        queueEvent { modelRenderer.setUndercutCandidateFaceIds(faceIds) }
+    fun setUndercutCandidateFaceRegions(faceIds: IntArray, regionIds: IntArray) {
+        queueEvent { modelRenderer.setUndercutCandidateFaceRegions(faceIds, regionIds) }
     }
 
     fun setPartingPlane(axis: Int, offset: Float) {
@@ -136,6 +136,7 @@ private class MeshRenderer : GLSurfaceView.Renderer {
     private var undercutPointCount = 0
     private var undercutFaceIndexBuffer: IntBuffer? = null
     private var undercutFaceIndexCount = 0
+    private val undercutRegionBuffers = mutableListOf<Pair<Int, Pair<IntBuffer, Int>>>()
     private var partingPlaneBuffer: FloatBuffer? = null
     private var partingPlaneVertexCount = 0
     private var modelCenterX = 0f
@@ -170,6 +171,7 @@ private class MeshRenderer : GLSurfaceView.Renderer {
         undercutPointCount = 0
         undercutFaceIndexBuffer = null
         undercutFaceIndexCount = 0
+        undercutRegionBuffers.clear()
         selectedIndexBuffer = null
         selectedIndexCount = 0
         val minX = (0 until vertices.size step 3).minOf { vertices[it] }
@@ -255,31 +257,35 @@ private class MeshRenderer : GLSurfaceView.Renderer {
         boundaryVertexCount = edges.size / 3
     }
 
-    fun setUndercutCandidateFaceIds(faceIds: IntArray) {
-        val wanted = faceIds.toHashSet()
-        if (wanted.isEmpty() || triangleFaceIds.size != triangles.size / 3) {
-            undercutFaceIndexBuffer = null
-            undercutFaceIndexCount = 0
-            return
+    fun setUndercutCandidateFaceRegions(faceIds: IntArray, regionIds: IntArray) {
+        undercutFaceIndexBuffer = null
+        undercutFaceIndexCount = 0
+        undercutRegionBuffers.clear()
+        if (faceIds.isEmpty() || faceIds.size != regionIds.size ||
+            triangleFaceIds.size != triangles.size / 3) return
+
+        val faceToRegion = HashMap<Int, Int>(faceIds.size)
+        for (i in faceIds.indices) {
+            if (regionIds[i] > 0) faceToRegion[faceIds[i]] = regionIds[i]
         }
-        val selected = ArrayList<Int>()
+        if (faceToRegion.isEmpty()) return
+
+        val grouped = sortedMapOf<Int, ArrayList<Int>>()
         for (triangle in triangleFaceIds.indices) {
-            if (triangleFaceIds[triangle] in wanted) {
-                val offset = triangle * 3
-                selected.add(triangles[offset])
-                selected.add(triangles[offset + 1])
-                selected.add(triangles[offset + 2])
-            }
+            val region = faceToRegion[triangleFaceIds[triangle]] ?: continue
+            val indices = grouped.getOrPut(region) { ArrayList() }
+            val offset = triangle * 3
+            indices.add(triangles[offset])
+            indices.add(triangles[offset + 1])
+            indices.add(triangles[offset + 2])
         }
-        if (selected.isEmpty()) {
-            undercutFaceIndexBuffer = null
-            undercutFaceIndexCount = 0
-            return
+        for ((region, list) in grouped) {
+            if (list.isEmpty()) continue
+            val values = list.toIntArray()
+            val buffer = ByteBuffer.allocateDirect(values.size * 4)
+                .order(ByteOrder.nativeOrder()).asIntBuffer().apply { put(values); position(0) }
+            undercutRegionBuffers.add(region to (buffer to values.size))
         }
-        val values = selected.toIntArray()
-        undercutFaceIndexBuffer = ByteBuffer.allocateDirect(values.size * 4)
-            .order(ByteOrder.nativeOrder()).asIntBuffer().apply { put(values); position(0) }
-        undercutFaceIndexCount = values.size
     }
 
     fun setUndercutCandidatePoints(points: FloatArray) {
@@ -515,15 +521,39 @@ private class MeshRenderer : GLSurfaceView.Renderer {
             GLES20.glDrawElements(GLES20.GL_TRIANGLES, selectedIndexCount, GLES20.GL_UNSIGNED_INT, selected)
             GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
         }
-        val candidateFaces = undercutFaceIndexBuffer
-        if (candidateFaces != null && undercutFaceIndexCount > 0) {
-            GLES20.glUniform3f(colorHandle, 1f, 0.18f, 0.22f)
+        if (undercutRegionBuffers.isNotEmpty()) {
+            val palette = arrayOf(
+                floatArrayOf(1f, 0.20f, 0.22f),
+                floatArrayOf(1f, 0.58f, 0.12f),
+                floatArrayOf(0.10f, 0.78f, 1f),
+                floatArrayOf(0.95f, 0.82f, 0.12f),
+                floatArrayOf(0.72f, 0.38f, 1f),
+                floatArrayOf(0.12f, 0.88f, 0.52f),
+                floatArrayOf(1f, 0.36f, 0.68f),
+                floatArrayOf(0.55f, 0.78f, 1f)
+            )
             GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
             GLES20.glPolygonOffset(-2f, -2f)
-            candidateFaces.position(0)
-            GLES20.glDrawElements(GLES20.GL_TRIANGLES, undercutFaceIndexCount,
-                GLES20.GL_UNSIGNED_INT, candidateFaces)
+            for ((region, data) in undercutRegionBuffers) {
+                val color = palette[(region - 1) % palette.size]
+                GLES20.glUniform3f(colorHandle, color[0], color[1], color[2])
+                val buffer = data.first
+                buffer.position(0)
+                GLES20.glDrawElements(GLES20.GL_TRIANGLES, data.second,
+                    GLES20.GL_UNSIGNED_INT, buffer)
+            }
             GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+        } else {
+            val candidateFaces = undercutFaceIndexBuffer
+            if (candidateFaces != null && undercutFaceIndexCount > 0) {
+                GLES20.glUniform3f(colorHandle, 1f, 0.18f, 0.22f)
+                GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
+                GLES20.glPolygonOffset(-2f, -2f)
+                candidateFaces.position(0)
+                GLES20.glDrawElements(GLES20.GL_TRIANGLES, undercutFaceIndexCount,
+                    GLES20.GL_UNSIGNED_INT, candidateFaces)
+                GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+            }
         }
         val boundary = boundaryBuffer
         val plane = partingPlaneBuffer
