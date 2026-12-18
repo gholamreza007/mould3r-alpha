@@ -66,6 +66,7 @@ std::mutex g_modelMutex;
 std::unique_ptr<FileImporter::ImportResult> g_lastImportedModel;
 std::vector<TopoDS_Shape> g_splitSolids;
 std::vector<float> g_undercutCandidatePoints;
+std::vector<jint> g_undercutCandidateFaceIds;
 
 bool triangulateShape(const TopoDS_Shape& shape, std::vector<float>& vertices, std::vector<uint32_t>& indices) {
     BRepMesh_IncrementalMesh mesher(shape, 0.1, Standard_False, 0.5, Standard_True);
@@ -390,11 +391,14 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
         int blockedBothPoints = 0;
         int faceWithBlockedBoth = 0;
         std::vector<float> candidatePoints;
+        std::vector<jint> candidateFaceIds;
+        int currentFaceId = 0;
         double minimumDraft = 90.0;
         double maximumDraft = 0.0;
         double totalDraft = 0.0;
 
         for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+            ++currentFaceId;
             const TopoDS_Face face = TopoDS::Face(it.Current());
             BRepAdaptor_Surface surface(face, Standard_True);
             const double u0 = surface.FirstUParameter();
@@ -408,6 +412,7 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
                 std::abs(v1 - v0) < Precision::Confusion()) continue;
 
             bool faceSampled = false;
+            int faceBlockedBothCount = 0;
             bool faceHasBlockedBoth = false;
             for (int iu = 0; iu < 5; ++iu) {
                 for (int iv = 0; iv < 5; ++iv) {
@@ -469,6 +474,7 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
                     if (plusBlocked && minusBlocked) {
                         ++blockedBothPoints;
                         faceHasBlockedBoth = true;
+                        ++faceBlockedBothCount;
                         candidatePoints.push_back(static_cast<float>(point.X()));
                         candidatePoints.push_back(static_cast<float>(point.Y()));
                         candidatePoints.push_back(static_cast<float>(point.Z()));
@@ -477,6 +483,7 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
             }
             if (faceSampled) ++analysedFaces;
             if (faceHasBlockedBoth) ++faceWithBlockedBoth;
+            if (faceBlockedBothCount >= 2) candidateFaceIds.push_back(static_cast<jint>(currentFaceId));
         }
 
         if (sampledPoints == 0) {
@@ -484,6 +491,7 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
         }
         const double averageDraft = totalDraft / sampledPoints;
         g_undercutCandidatePoints = std::move(candidatePoints);
+        g_undercutCandidateFaceIds = std::move(candidateFaceIds);
         const std::string message =
             "Pull " + std::string(pullAxis == 0 ? "X" : pullAxis == 1 ? "Y" : "Z") +
             " | faces=" + std::to_string(analysedFaces) +
@@ -513,6 +521,22 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
     return env->NewStringUTF("This APK was built without OpenCascade BREP support.");
 #endif
 }
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_mould3r_android_NativeModelBridge_getUndercutCandidateFaceIds(JNIEnv* env, jobject) {
+#ifdef MOULD3R_WITH_OCCT
+    std::lock_guard<std::mutex> lock(g_modelMutex);
+    if (g_undercutCandidateFaceIds.size() > static_cast<size_t>(std::numeric_limits<jsize>::max()))
+        return env->NewIntArray(0);
+    jintArray result = env->NewIntArray(static_cast<jsize>(g_undercutCandidateFaceIds.size()));
+    if (result && !g_undercutCandidateFaceIds.empty())
+        env->SetIntArrayRegion(result, 0, static_cast<jsize>(g_undercutCandidateFaceIds.size()),
+                               g_undercutCandidateFaceIds.data());
+    return result;
+#else
+    return env->NewIntArray(0);
+#endif
+}
+
 extern "C" JNIEXPORT jint JNICALL
 Java_com_mould3r_android_NativeModelBridge_getSplitSolidCount(JNIEnv*, jobject) {
 #ifdef MOULD3R_WITH_OCCT
