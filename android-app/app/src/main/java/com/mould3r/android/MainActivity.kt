@@ -54,6 +54,12 @@ class MainActivity : ComponentActivity() {
             )) {
                 Mould3rHome(
                     displayName = { uri -> queryDisplayName(uri) },
+                    extractBoundaryEdges = { faceIds, done ->
+                        ioExecutor.execute {
+                            val edges = runCatching { NativeModelBridge.getSelectedFaceBoundaryEdges(faceIds) }.getOrDefault(floatArrayOf())
+                            runOnUiThread { done(edges) }
+                        }
+                    },
                     cacheDocument = { uri, done ->
                         ioExecutor.execute {
                             val result = runCatching {
@@ -97,7 +103,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Mould3rHome(
     displayName: (Uri) -> String,
-    cacheDocument: (Uri, (Result<Triple<ModelDocumentCache.CachedModel, String, Triple<FloatArray, IntArray, IntArray>>>) -> Unit) -> Unit
+    cacheDocument: (Uri, (Result<Triple<ModelDocumentCache.CachedModel, String, Triple<FloatArray, IntArray, IntArray>>>) -> Unit) -> Unit,
+    extractBoundaryEdges: (IntArray, (FloatArray) -> Unit) -> Unit
 ) {
     var selectedModel by remember { mutableStateOf<Uri?>(null) }
     var selectedName by remember { mutableStateOf<String?>(null) }
@@ -106,6 +113,8 @@ private fun Mould3rHome(
     var meshVertices by remember { mutableStateOf(floatArrayOf()) }
     var meshIndices by remember { mutableStateOf(intArrayOf()) }
     var meshFaceIds by remember { mutableStateOf(intArrayOf()) }
+    var boundaryEdges by remember { mutableStateOf(floatArrayOf()) }
+    var boundaryStatus by remember { mutableStateOf("") }
     var selectedTriangleIndex by remember { mutableStateOf(intArrayOf()) }
     var importStatus by remember { mutableStateOf("No model loaded") }
     var isCopying by remember { mutableStateOf(false) }
@@ -120,6 +129,8 @@ private fun Mould3rHome(
             cachedPath = null
             importSucceeded = false
             selectedTriangleIndex = intArrayOf()
+            boundaryEdges = floatArrayOf()
+            boundaryStatus = ""
             importStatus = "Copying model into app storage…"
             isCopying = true
             cacheDocument(uri) { result ->
@@ -165,8 +176,13 @@ private fun Mould3rHome(
                         modifier = Modifier.fillMaxSize(),
                         factory = { context -> ModelViewport(context).also { view ->
                             viewport = view
-                            view.onFacesSelected = { selectedTriangleIndex = it }
+                            view.onFacesSelected = {
+                                selectedTriangleIndex = it
+                                boundaryEdges = floatArrayOf()
+                                boundaryStatus = ""
+                            }
                             view.setMesh(meshVertices, meshIndices, meshFaceIds)
+                            view.setBoundaryEdges(boundaryEdges)
                         } },
                         update = { view ->
                             viewport = view
@@ -209,9 +225,22 @@ private fun Mould3rHome(
                         color = if (selectedTriangleIndex.isNotEmpty()) MaterialTheme.colorScheme.secondary else Color(0xFF9AA6B5),
                         fontSize = 12.sp
                     )
-                    Button(onClick = { viewport?.resetView() },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF263746))) {
-                        Text("Reset view")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            boundaryStatus = "Extracting boundary…"
+                            extractBoundaryEdges(selectedTriangleIndex) { edges ->
+                                boundaryEdges = edges
+                                viewport?.setBoundaryEdges(edges)
+                                boundaryStatus = if (edges.isEmpty()) "No STEP boundary edges found" else "Boundary segments: " + (edges.size / 6)
+                            }
+                        }, enabled = selectedTriangleIndex.isNotEmpty(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF285B48))) {
+                            Text("Extract boundary")
+                        }
+                        Button(onClick = { viewport?.resetView() },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF263746))) {
+                            Text("Reset")
+                        }
                     }
                 }
             }
@@ -236,7 +265,8 @@ private fun Mould3rHome(
                 StatusRow("Geometry import", if (importSucceeded) "OpenCascade · import OK" else "Waiting for a valid import")
                 StatusRow("3D viewport and mould tools", "Porting phase")
             }
-            Text("STEP face selection highlights all display triangles belonging to the selected CAD face.",
+            if (boundaryStatus.isNotEmpty()) Text(boundaryStatus, color = MaterialTheme.colorScheme.secondary, fontSize = 11.sp)
+            Text("Selected STEP face boundaries are drawn in green; internal edges between selected faces are omitted.",
                 color = Color(0xFF7F8B99), fontSize = 11.sp)
         }
     }
