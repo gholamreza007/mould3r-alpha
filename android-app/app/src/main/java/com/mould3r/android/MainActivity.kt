@@ -106,7 +106,7 @@ private fun Mould3rHome(
     var meshVertices by remember { mutableStateOf(floatArrayOf()) }
     var meshIndices by remember { mutableStateOf(intArrayOf()) }
     var meshFaceIds by remember { mutableStateOf(intArrayOf()) }
-    var selectedTriangleIndex by remember { mutableStateOf(-1) }
+    var selectedTriangleIndex by remember { mutableStateOf(intArrayOf()) }
     var importStatus by remember { mutableStateOf("No model loaded") }
     var isCopying by remember { mutableStateOf(false) }
     var viewport by remember { mutableStateOf<ModelViewport?>(null) }
@@ -119,7 +119,7 @@ private fun Mould3rHome(
             selectedName = displayName(uri)
             cachedPath = null
             importSucceeded = false
-            selectedTriangleIndex = -1
+            selectedTriangleIndex = intArrayOf()
             importStatus = "Copying model into app storage…"
             isCopying = true
             cacheDocument(uri) { result ->
@@ -165,7 +165,7 @@ private fun Mould3rHome(
                         modifier = Modifier.fillMaxSize(),
                         factory = { context -> ModelViewport(context).also { view ->
                             viewport = view
-                            view.onTriangleSelected = { selectedTriangleIndex = it }
+                            view.onFacesSelected = { selectedTriangleIndex = it }
                             view.setMesh(meshVertices, meshIndices, meshFaceIds)
                         } },
                         update = { view ->
@@ -204,9 +204,9 @@ private fun Mould3rHome(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (selectedTriangleIndex >= 0) "Selected face: " + selectedTriangleIndex
-                        else "Tap a CAD surface to select its face",
-                        color = if (selectedTriangleIndex >= 0) MaterialTheme.colorScheme.secondary else Color(0xFF9AA6B5),
+                        if (selectedTriangleIndex.isNotEmpty()) "Selected faces: " + selectedTriangleIndex.size + " · " + selectedTriangleIndex.joinToString(", ")
+                        else "Tap faces to add/remove · tap empty space to clear",
+                        color = if (selectedTriangleIndex.isNotEmpty()) MaterialTheme.colorScheme.secondary else Color(0xFF9AA6B5),
                         fontSize = 12.sp
                     )
                     Button(onClick = { viewport?.resetView() },
