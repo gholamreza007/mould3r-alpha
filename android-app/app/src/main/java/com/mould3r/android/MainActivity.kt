@@ -338,7 +338,7 @@ private fun Mould3rHome(
                         undercutStatus.ifEmpty { "Choose the mould opening direction, then scan face orientations." },
                         color = Color(0xFFB8C8C0), fontSize = 11.sp
                     )
-                    Text("This first-pass screen flags reverse-facing face normals. It does not yet verify geometric visibility, draft angle, or collisions.",
+                    Text("Samples each STEP face at multiple points and reports draft-angle ranges plus reverse/side/pull-facing regions. Visibility and collision checks are not yet included.",
                         color = Color(0xFF8794A5), fontSize = 10.sp)
                 }
             }
