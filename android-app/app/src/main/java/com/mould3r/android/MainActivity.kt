@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -62,7 +63,10 @@ class MainActivity : ComponentActivity() {
                                 }.getOrElse { error ->
                                     "Native bridge unavailable: ${error.message ?: "load failed"}"
                                 }
-                                model to status
+                                val mesh = if (status.startsWith("Import successful")) {
+                                    NativeModelBridge.getLastMeshVertices() to NativeModelBridge.getLastMeshIndices()
+                                } else FloatArray(0) to IntArray(0)
+                                Triple(model, status, mesh)
                             }
                             runOnUiThread { done(result) }
                         }
@@ -93,12 +97,14 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Mould3rHome(
     displayName: (Uri) -> String,
-    cacheDocument: (Uri, (Result<Pair<ModelDocumentCache.CachedModel, String>>) -> Unit) -> Unit
+    cacheDocument: (Uri, (Result<Triple<ModelDocumentCache.CachedModel, String, Pair<FloatArray, IntArray>>>) -> Unit) -> Unit
 ) {
     var selectedModel by remember { mutableStateOf<Uri?>(null) }
     var selectedName by remember { mutableStateOf<String?>(null) }
     var cachedPath by remember { mutableStateOf<String?>(null) }
     var importSucceeded by remember { mutableStateOf(false) }
+    var meshVertices by remember { mutableStateOf(floatArrayOf()) }
+    var meshIndices by remember { mutableStateOf(intArrayOf()) }
     var importStatus by remember { mutableStateOf("No model loaded") }
     var isCopying by remember { mutableStateOf(false) }
 
@@ -114,11 +120,13 @@ private fun Mould3rHome(
             isCopying = true
             cacheDocument(uri) { result ->
                 result.onSuccess { model ->
-                    val (cachedModel, nativeStatus) = model
+                    val (cachedModel, nativeStatus, mesh) = model
                     cachedPath = cachedModel.file.absolutePath
                     selectedName = cachedModel.displayName
                     importStatus = nativeStatus
                     importSucceeded = nativeStatus.startsWith("Import successful")
+                    meshVertices = mesh.first
+                    meshIndices = mesh.second
                 }.onFailure { error ->
                     importStatus = error.message ?: "Could not read selected file"
                 }
@@ -146,27 +154,34 @@ private fun Mould3rHome(
                     .background(Color(0xFF080B10), RoundedCornerShape(20.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier = Modifier.size(76.dp)
-                            .background(Color(0xFF1B2A3B), RoundedCornerShape(22.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("3D", color = MaterialTheme.colorScheme.primary,
-                            fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(Modifier.height(18.dp))
-                    Text("3D workspace", fontSize = 19.sp, fontWeight = FontWeight.Medium)
-                    Text(
-                        if (importSucceeded) "Geometry imported · interactive 3D viewport is next"
-                        else if (cachedPath != null) "File copied, but geometry import did not succeed"
-                        else "Open a STEP, STL or OBJ model to inspect its geometry",
-                        color = Color(0xFF9AA6B5), fontSize = 13.sp
+                if (importSucceeded && meshVertices.isNotEmpty() && meshIndices.isNotEmpty()) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { context -> ModelViewport(context).apply { setMesh(meshVertices, meshIndices) } },
+                        update = { it.setMesh(meshVertices, meshIndices) }
                     )
-                    if (selectedName != null) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(selectedName!!, color = MaterialTheme.colorScheme.secondary,
-                            fontSize = 12.sp, maxLines = 2)
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier.size(76.dp)
+                                .background(Color(0xFF1B2A3B), RoundedCornerShape(22.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("3D", color = MaterialTheme.colorScheme.primary,
+                                fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        Text("3D workspace", fontSize = 19.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            if (cachedPath != null) "File copied, but geometry import did not succeed"
+                            else "Open a STEP, STL or OBJ model to inspect its geometry",
+                            color = Color(0xFF9AA6B5), fontSize = 13.sp
+                        )
+                        if (selectedName != null) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(selectedName!!, color = MaterialTheme.colorScheme.secondary,
+                                fontSize = 12.sp, maxLines = 2)
+                        }
                     }
                 }
             }
@@ -191,7 +206,7 @@ private fun Mould3rHome(
                 StatusRow("Geometry import", if (importSucceeded) "OpenCascade · import OK" else "Waiting for a valid import")
                 StatusRow("3D viewport and mould tools", "Porting phase")
             }
-            Text("Native geometry import is enabled. Interactive 3D viewing and mould-design tools are the next development stages.",
+            Text("STEP mesh import and touch 3D viewing are enabled. Mould-design tools are the next development stage.",
                 color = Color(0xFF7F8B99), fontSize = 11.sp)
         }
     }
