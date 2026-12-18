@@ -49,6 +49,32 @@ class ModelViewport(context: Context) : GLSurfaceView(context) {
         queueEvent { modelRenderer.setBoundaryEdges(edges) }
     }
 
+    fun setUndercutCandidatePoints(points: FloatArray) {
+        queueEvent { modelRenderer.setUndercutCandidatePoints(points) }
+    }
+
+    fun setUndercutCandidatePoints(points: FloatArray) {
+        if (points.size < 3 || points.size % 3 != 0) {
+            undercutPointBuffer = null
+            undercutPointCount = 0
+            return
+        }
+        val packed = FloatArray((points.size / 3) * 6)
+        for (i in points.indices step 3) {
+            val vertex = i / 3
+            val out = vertex * 6
+            packed[out] = (points[i] - modelCenterX) * modelScale
+            packed[out + 1] = (points[i + 1] - modelCenterY) * modelScale
+            packed[out + 2] = (points[i + 2] - modelCenterZ) * modelScale
+            packed[out + 3] = 0f
+            packed[out + 4] = 0f
+            packed[out + 5] = 1f
+        }
+        undercutPointBuffer = ByteBuffer.allocateDirect(packed.size * 4)
+            .order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(packed); position(0) }
+        undercutPointCount = points.size / 3
+    }
+
     fun setPartingPlane(axis: Int, offset: Float) {
         queueEvent { modelRenderer.setPartingPlane(axis, offset) }
     }
@@ -124,6 +150,8 @@ private class MeshRenderer : GLSurfaceView.Renderer {
     private var indexBuffer: IntBuffer? = null
     private var boundaryBuffer: FloatBuffer? = null
     private var boundaryVertexCount = 0
+    private var undercutPointBuffer: FloatBuffer? = null
+    private var undercutPointCount = 0
     private var partingPlaneBuffer: FloatBuffer? = null
     private var partingPlaneVertexCount = 0
     private var modelCenterX = 0f
@@ -439,6 +467,18 @@ private class MeshRenderer : GLSurfaceView.Renderer {
         }
         val boundary = boundaryBuffer
         val plane = partingPlaneBuffer
+        val undercutPoints = undercutPointBuffer
+        if (undercutPoints != null && undercutPointCount > 0) {
+            GLES20.glUniform3f(colorHandle, 1f, 0.12f, 0.16f)
+            GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+            GLES20.glPointSize(10f)
+            undercutPoints.position(0)
+            GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 24, undercutPoints)
+            undercutPoints.position(3)
+            GLES20.glVertexAttribPointer(normalHandle, 3, GLES20.GL_FLOAT, false, 24, undercutPoints)
+            GLES20.glDrawArrays(GLES20.GL_POINTS, 0, undercutPointCount)
+            GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        }
         if (plane != null && partingPlaneVertexCount > 0) {
             GLES20.glUniform3f(colorHandle, 0.72f, 0.45f, 1f)
             GLES20.glDisable(GLES20.GL_DEPTH_TEST)
