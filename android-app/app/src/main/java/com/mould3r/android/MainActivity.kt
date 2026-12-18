@@ -130,7 +130,7 @@ private fun Mould3rHome(
                         fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                     Text("Mould design studio", fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
                 }
-                Text("0.3 DEV", color = MaterialTheme.colorScheme.secondary, fontSize = 11.sp)
+                Text("0.4 DEV", color = MaterialTheme.colorScheme.secondary, fontSize = 11.sp)
             }
 
             Box(
@@ -150,8 +150,8 @@ private fun Mould3rHome(
                     Spacer(Modifier.height(18.dp))
                     Text("3D workspace", fontSize = 19.sp, fontWeight = FontWeight.Medium)
                     Text(
-                        if (cachedPath == null) "Select a model to prepare it for the geometry engine"
-                        else "Model copied to app storage · geometry engine pending",
+                        if (cachedPath == null) "Open a STEP, STL or OBJ model to inspect its geometry"
+                        else "Geometry imported · interactive 3D viewport is next",
                         color = Color(0xFF9AA6B5), fontSize = 13.sp
                     )
                     if (selectedName != null) {
@@ -179,10 +179,10 @@ private fun Mould3rHome(
                     fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
                 StatusRow("File picker", "Android storage access ready")
                 StatusRow("Local model copy", importStatus)
-                StatusRow("STEP / STL / OBJ parsing", "OpenCascade importer pending")
+                StatusRow("STEP / STL / OBJ parser", "OpenCascade 7.9.3 · ARM64")
                 StatusRow("3D viewport and mould tools", "Porting phase")
             }
-            Text("The selected document is copied to private app storage. Geometry parsing and CAD operations are not connected yet.",
+            Text("Native geometry import is enabled. Interactive 3D viewing and mould-design tools are the next development stages.",
                 color = Color(0xFF7F8B99), fontSize = 11.sp)
         }
     }
