@@ -62,6 +62,13 @@ class MainActivity : ComponentActivity() {
                             runOnUiThread { done(vertices, indices) }
                         }
                     },
+                    analyzeUndercuts = { axis, done ->
+                        ioExecutor.execute {
+                            val result = runCatching { NativeModelBridge.analyzeUndercuts(axis) }
+                                .getOrElse { error -> "Undercut scan error: " + (error.message ?: "unknown error") }
+                            runOnUiThread { done(result) }
+                        }
+                    },
                     analyzePartingSplit = { axis, offset, done ->
                         ioExecutor.execute {
                             val result = runCatching { NativeModelBridge.splitModelByPlane(axis, offset) }
@@ -122,6 +129,7 @@ private fun Mould3rHome(
     cacheDocument: (Uri, (Result<Triple<ModelDocumentCache.CachedModel, String, Triple<FloatArray, IntArray, IntArray>>>) -> Unit) -> Unit,
     extractBoundaryEdges: (IntArray, (FloatArray) -> Unit) -> Unit,
     analyzePartingSplit: (Int, Float, (String, Int) -> Unit) -> Unit,
+    analyzeUndercuts: (Int, (String) -> Unit) -> Unit,
     showSplitSolid: (Int, (FloatArray, IntArray) -> Unit) -> Unit
 ) {
     var selectedModel by remember { mutableStateOf<Uri?>(null) }
@@ -134,6 +142,9 @@ private fun Mould3rHome(
     var boundaryEdges by remember { mutableStateOf(floatArrayOf()) }
     var boundaryStatus by remember { mutableStateOf("") }
     var selectedTriangleIndex by remember { mutableStateOf(intArrayOf()) }
+    var pullDirectionAxis by remember { mutableStateOf(2) }
+    var undercutStatus by remember { mutableStateOf("") }
+    var isAnalysingUndercuts by remember { mutableStateOf(false) }
     var partingPlaneAxis by remember { mutableStateOf(2) }
     var partingPlaneOffset by remember { mutableStateOf(0f) }
     var partingSplitStatus by remember { mutableStateOf("") }
@@ -288,6 +299,49 @@ private fun Mould3rHome(
             }
 
 
+            if (importSucceeded && meshVertices.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .background(Color(0xFF17231F), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("PULL DIRECTION / UNDERCUT SCREEN", color = Color(0xFF9ADBC8),
+                        fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("X", "Y", "Z").forEachIndexed { index, label ->
+                            Button(
+                                onClick = { pullDirectionAxis = index },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (pullDirectionAxis == index)
+                                        Color(0xFF28644F) else Color(0xFF293342)
+                                ),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                    horizontal = 18.dp, vertical = 6.dp
+                                )
+                            ) { Text(label) }
+                        }
+                        Button(
+                            onClick = {
+                                isAnalysingUndercuts = true
+                                undercutStatus = "Scanning STEP face normals…"
+                                analyzeUndercuts(pullDirectionAxis) { result ->
+                                    undercutStatus = result
+                                    isAnalysingUndercuts = false
+                                }
+                            },
+                            enabled = !isAnalysingUndercuts,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF28644F))
+                        ) { Text(if (isAnalysingUndercuts) "Scanning…" else "Analyse") }
+                    }
+                    Text(
+                        undercutStatus.ifEmpty { "Choose the mould opening direction, then scan face orientations." },
+                        color = Color(0xFFB8C8C0), fontSize = 11.sp
+                    )
+                    Text("This first-pass screen flags reverse-facing face normals. It does not yet verify geometric visibility, draft angle, or collisions.",
+                        color = Color(0xFF8794A5), fontSize = 10.sp)
+                }
+            }
             if (importSucceeded && meshVertices.isNotEmpty()) {
                 Column(
                     modifier = Modifier.fillMaxWidth()
