@@ -14,6 +14,7 @@
 #include "geometry/FileImporter.h"
 #include <opencascade/Standard_Failure.hxx>
 #include <opencascade/BRepAdaptor_Curve.hxx>
+#include <opencascade/TopoDS.hxx>
 #include <opencascade/TopoDS_Face.hxx>
 #include <opencascade/TopoDS_Edge.hxx>
 #include <opencascade/TopExp_Explorer.hxx>
