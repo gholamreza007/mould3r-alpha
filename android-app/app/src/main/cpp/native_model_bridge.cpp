@@ -5,6 +5,8 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <limits>
+#include <vector>
 #include <string>
 
 #ifdef MOULD3R_WITH_OCCT
@@ -62,11 +64,15 @@ Java_com_mould3r_android_NativeModelBridge_inspectLocalFile(
             return env->NewStringUTF(message.c_str());
         }
 
-        const auto& mesh = imported.meshes.front();
-        const size_t vertexCount = mesh.vertices.size() / 3;
-        const size_t triangleCount = mesh.indices.size() / 3;
+        size_t vertexCount = 0;
+        size_t triangleCount = 0;
+        for (const auto& mesh : imported.meshes) {
+            vertexCount += mesh.vertices.size() / 3;
+            triangleCount += mesh.indices.size() / 3;
+        }
         const std::string message =
-            "Import successful · vertices=" + std::to_string(vertexCount) +
+            "Import successful · meshes=" + std::to_string(imported.meshes.size()) +
+            " · vertices=" + std::to_string(vertexCount) +
             " · triangles=" + std::to_string(triangleCount) +
             " · BREP=" + (imported.hasShape ? std::string("retained") : std::string("not available"));
 
@@ -103,7 +109,14 @@ Java_com_mould3r_android_NativeModelBridge_getLastMeshVertices(
 #ifdef MOULD3R_WITH_OCCT
     std::lock_guard<std::mutex> lock(g_modelMutex);
     if (!g_lastImportedModel || g_lastImportedModel->meshes.empty()) return env->NewFloatArray(0);
-    const auto& values = g_lastImportedModel->meshes.front().vertices;
+    size_t total = 0;
+    for (const auto& mesh : g_lastImportedModel->meshes) total += mesh.vertices.size();
+    if (total > static_cast<size_t>(std::numeric_limits<jsize>::max())) return env->NewFloatArray(0);
+    std::vector<jfloat> values;
+    values.reserve(total);
+    for (const auto& mesh : g_lastImportedModel->meshes) {
+        values.insert(values.end(), mesh.vertices.begin(), mesh.vertices.end());
+    }
     jfloatArray result = env->NewFloatArray(static_cast<jsize>(values.size()));
     if (result && !values.empty()) env->SetFloatArrayRegion(result, 0, static_cast<jsize>(values.size()), values.data());
     return result;
@@ -118,12 +131,22 @@ Java_com_mould3r_android_NativeModelBridge_getLastMeshIndices(
 #ifdef MOULD3R_WITH_OCCT
     std::lock_guard<std::mutex> lock(g_modelMutex);
     if (!g_lastImportedModel || g_lastImportedModel->meshes.empty()) return env->NewIntArray(0);
-    const auto& values = g_lastImportedModel->meshes.front().indices;
-    jintArray result = env->NewIntArray(static_cast<jsize>(values.size()));
-    if (result && !values.empty()) {
-        std::vector<jint> converted(values.begin(), values.end());
-        env->SetIntArrayRegion(result, 0, static_cast<jsize>(converted.size()), converted.data());
+    size_t total = 0;
+    for (const auto& mesh : g_lastImportedModel->meshes) total += mesh.indices.size();
+    if (total > static_cast<size_t>(std::numeric_limits<jsize>::max())) return env->NewIntArray(0);
+    std::vector<jint> values;
+    values.reserve(total);
+    size_t vertexOffset = 0;
+    for (const auto& mesh : g_lastImportedModel->meshes) {
+        for (const auto index : mesh.indices) {
+            const size_t combinedIndex = vertexOffset + static_cast<size_t>(index);
+            if (combinedIndex > static_cast<size_t>(std::numeric_limits<jint>::max())) return env->NewIntArray(0);
+            values.push_back(static_cast<jint>(combinedIndex));
+        }
+        vertexOffset += mesh.vertices.size() / 3;
     }
+    jintArray result = env->NewIntArray(static_cast<jsize>(values.size()));
+    if (result && !values.empty()) env->SetIntArrayRegion(result, 0, static_cast<jsize>(values.size()), values.data());
     return result;
 #else
     return env->NewIntArray(0);
