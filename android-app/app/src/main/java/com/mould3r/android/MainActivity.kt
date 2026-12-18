@@ -66,7 +66,10 @@ class MainActivity : ComponentActivity() {
                         ioExecutor.execute {
                             val result = runCatching { NativeModelBridge.analyzeUndercuts(axis) }
                                 .getOrElse { error -> "Undercut scan error: " + (error.message ?: "unknown error") }
-                            runOnUiThread { done(result) }
+                            val points = if (result.startsWith("Undercut scan")) runCatching {
+                                NativeModelBridge.getUndercutCandidatePoints()
+                            }.getOrDefault(floatArrayOf()) else floatArrayOf()
+                            runOnUiThread { done(result, points) }
                         }
                     },
                     analyzePartingSplit = { axis, offset, done ->
@@ -129,7 +132,7 @@ private fun Mould3rHome(
     cacheDocument: (Uri, (Result<Triple<ModelDocumentCache.CachedModel, String, Triple<FloatArray, IntArray, IntArray>>>) -> Unit) -> Unit,
     extractBoundaryEdges: (IntArray, (FloatArray) -> Unit) -> Unit,
     analyzePartingSplit: (Int, Float, (String, Int) -> Unit) -> Unit,
-    analyzeUndercuts: (Int, (String) -> Unit) -> Unit,
+    analyzeUndercuts: (Int, (String, FloatArray) -> Unit) -> Unit,
     showSplitSolid: (Int, (FloatArray, IntArray) -> Unit) -> Unit
 ) {
     var selectedModel by remember { mutableStateOf<Uri?>(null) }
@@ -144,6 +147,7 @@ private fun Mould3rHome(
     var selectedTriangleIndex by remember { mutableStateOf(intArrayOf()) }
     var pullDirectionAxis by remember { mutableStateOf(2) }
     var undercutStatus by remember { mutableStateOf("") }
+    var undercutCandidatePoints by remember { mutableStateOf(floatArrayOf()) }
     var isAnalysingUndercuts by remember { mutableStateOf(false) }
     var partingPlaneAxis by remember { mutableStateOf(2) }
     var partingPlaneOffset by remember { mutableStateOf(0f) }
