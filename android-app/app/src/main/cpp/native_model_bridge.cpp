@@ -65,6 +65,7 @@ std::string lower(std::string value) {
 std::mutex g_modelMutex;
 std::unique_ptr<FileImporter::ImportResult> g_lastImportedModel;
 std::vector<TopoDS_Shape> g_splitSolids;
+std::vector<float> g_undercutCandidatePoints;
 
 bool triangulateShape(const TopoDS_Shape& shape, std::vector<float>& vertices, std::vector<uint32_t>& indices) {
     BRepMesh_IncrementalMesh mesher(shape, 0.1, Standard_False, 0.5, Standard_True);
@@ -388,6 +389,7 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
         int visibleMinusPoints = 0;
         int blockedBothPoints = 0;
         int faceWithBlockedBoth = 0;
+        std::vector<float> candidatePoints;
         double minimumDraft = 90.0;
         double maximumDraft = 0.0;
         double totalDraft = 0.0;
@@ -467,6 +469,9 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
                     if (plusBlocked && minusBlocked) {
                         ++blockedBothPoints;
                         faceHasBlockedBoth = true;
+                        candidatePoints.push_back(static_cast<float>(point.X()));
+                        candidatePoints.push_back(static_cast<float>(point.Y()));
+                        candidatePoints.push_back(static_cast<float>(point.Z()));
                     }
                 }
             }
@@ -478,6 +483,7 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
             return env->NewStringUTF("No usable interior face samples were found.");
         }
         const double averageDraft = totalDraft / sampledPoints;
+        g_undercutCandidatePoints = std::move(candidatePoints);
         const std::string message =
             "Pull " + std::string(pullAxis == 0 ? "X" : pullAxis == 1 ? "Y" : "Z") +
             " | faces=" + std::to_string(analysedFaces) +
@@ -631,6 +637,24 @@ Java_com_mould3r_android_NativeModelBridge_getSelectedFaceBoundaryEdges(
     jfloatArray result = env->NewFloatArray(static_cast<jsize>(lines.size()));
     if (result && !lines.empty())
         env->SetFloatArrayRegion(result, 0, static_cast<jsize>(lines.size()), lines.data());
+    return result;
+#else
+    return env->NewFloatArray(0);
+#endif
+}
+
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_mould3r_android_NativeModelBridge_getUndercutCandidatePoints(
+    JNIEnv* env, jobject /* thiz */) {
+#ifdef MOULD3R_WITH_OCCT
+    std::lock_guard<std::mutex> lock(g_modelMutex);
+    if (g_undercutCandidatePoints.size() > static_cast<size_t>(std::numeric_limits<jsize>::max()))
+        return env->NewFloatArray(0);
+    jfloatArray result = env->NewFloatArray(static_cast<jsize>(g_undercutCandidatePoints.size()));
+    if (result && !g_undercutCandidatePoints.empty())
+        env->SetFloatArrayRegion(result, 0, static_cast<jsize>(g_undercutCandidatePoints.size()),
+                                 g_undercutCandidatePoints.data());
     return result;
 #else
     return env->NewFloatArray(0);
