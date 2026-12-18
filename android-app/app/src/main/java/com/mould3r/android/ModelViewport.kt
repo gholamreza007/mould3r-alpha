@@ -212,9 +212,9 @@ private class MeshRenderer : GLSurfaceView.Renderer {
         zoomFactor = 1.0f
     }
 
-    fun pick(screenX: Float, screenY: Float, width: Int, height: Int): Int {
-        val vb = vertexBuffer ?: return -1
-        if (width <= 0 || height <= 0 || indexCount < 3) return -1
+    fun pick(screenX: Float, screenY: Float, width: Int, height: Int): IntArray {
+        val vb = vertexBuffer ?: return intArrayOf()
+        if (width <= 0 || height <= 0 || indexCount < 3) return intArrayOf()
         Matrix.setLookAtM(view, 0, 0f, 0f, 4.2f / zoomFactor, 0f, 0f, 0f, 0f, 1f, 0f)
         Matrix.setIdentityM(model, 0)
         Matrix.rotateM(model, 0, rotationX, 1f, 0f, 0f)
@@ -222,14 +222,14 @@ private class MeshRenderer : GLSurfaceView.Renderer {
         Matrix.multiplyMM(mvp, 0, view, 0, model, 0)
         Matrix.multiplyMM(mvp, 0, projection, 0, mvp, 0)
         val inverse = FloatArray(16)
-        if (!Matrix.invertM(inverse, 0, mvp, 0)) return -1
+        if (!Matrix.invertM(inverse, 0, mvp, 0)) return intArrayOf()
         val nx = 2f * screenX / width - 1f
         val ny = 1f - 2f * screenY / height
         val near = FloatArray(4)
         val far = FloatArray(4)
         Matrix.multiplyMV(near, 0, inverse, 0, floatArrayOf(nx, ny, -1f, 1f), 0)
         Matrix.multiplyMV(far, 0, inverse, 0, floatArrayOf(nx, ny, 1f, 1f), 0)
-        if (kotlin.math.abs(near[3]) < 1e-7f || kotlin.math.abs(far[3]) < 1e-7f) return -1
+        if (kotlin.math.abs(near[3]) < 1e-7f || kotlin.math.abs(far[3]) < 1e-7f) return intArrayOf()
         val ox = near[0] / near[3]
         val oy = near[1] / near[3]
         val oz = near[2] / near[3]
