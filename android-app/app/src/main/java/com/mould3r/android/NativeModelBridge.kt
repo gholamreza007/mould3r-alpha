@@ -19,6 +19,7 @@ object NativeModelBridge {
     external fun splitModelByPlane(axis: Int, offset: Float): String
     external fun analyzeUndercuts(pullAxis: Int): String
     external fun getUndercutCandidatePoints(): FloatArray
+    external fun getUndercutCandidateFaceIds(): IntArray
     external fun getSplitSolidCount(): Int
     external fun getSplitSolidVertices(partIndex: Int): FloatArray
     external fun getSplitSolidIndices(partIndex: Int): IntArray
