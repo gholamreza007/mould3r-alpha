@@ -45,6 +45,10 @@ class ModelViewport(context: Context) : GLSurfaceView(context) {
         queueEvent { modelRenderer.resetView() }
     }
 
+    fun setBoundaryEdges(edges: FloatArray) {
+        queueEvent { modelRenderer.setBoundaryEdges(edges) }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -114,6 +118,12 @@ private class MeshRenderer : GLSurfaceView.Renderer {
     @Volatile private var triangleFaceIds = IntArray(0)
     private var vertexBuffer: FloatBuffer? = null
     private var indexBuffer: IntBuffer? = null
+    private var boundaryBuffer: FloatBuffer? = null
+    private var boundaryVertexCount = 0
+    private var modelCenterX = 0f
+    private var modelCenterY = 0f
+    private var modelCenterZ = 0f
+    private var modelScale = 1f
     private var selectedIndexBuffer: IntBuffer? = null
     private var selectedIndexCount = 0
     private var indexCount = 0
@@ -195,6 +205,28 @@ private class MeshRenderer : GLSurfaceView.Renderer {
         indexBuffer = ByteBuffer.allocateDirect(indices.size * 4).order(ByteOrder.nativeOrder())
             .asIntBuffer().apply { put(indices); position(0) }
         indexCount = indices.size
+    }
+
+    fun setBoundaryEdges(edges: FloatArray) {
+        if (edges.size < 6 || edges.size % 6 != 0) {
+            boundaryBuffer = null
+            boundaryVertexCount = 0
+            return
+        }
+        val packed = FloatArray((edges.size / 3) * 6)
+        for (i in edges.indices step 3) {
+            val vertex = i / 3
+            val out = vertex * 6
+            packed[out] = (edges[i] - modelCenterX) * modelScale
+            packed[out + 1] = (edges[i + 1] - modelCenterY) * modelScale
+            packed[out + 2] = (edges[i + 2] - modelCenterZ) * modelScale
+            packed[out + 3] = 0f
+            packed[out + 4] = 0f
+            packed[out + 5] = 1f
+        }
+        boundaryBuffer = ByteBuffer.allocateDirect(packed.size * 4).order(ByteOrder.nativeOrder())
+            .asFloatBuffer().apply { put(packed); position(0) }
+        boundaryVertexCount = edges.size / 3
     }
 
     fun rotate(dx: Float, dy: Float) {
@@ -365,6 +397,18 @@ private class MeshRenderer : GLSurfaceView.Renderer {
             selected.position(0)
             GLES20.glDrawElements(GLES20.GL_TRIANGLES, selectedIndexCount, GLES20.GL_UNSIGNED_INT, selected)
             GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+        }
+        val boundary = boundaryBuffer
+        if (boundary != null && boundaryVertexCount > 0) {
+            GLES20.glUniform3f(colorHandle, 0.25f, 1f, 0.55f)
+            GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+            GLES20.glLineWidth(3f)
+            boundary.position(0)
+            GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 24, boundary)
+            boundary.position(3)
+            GLES20.glVertexAttribPointer(normalHandle, 3, GLES20.GL_FLOAT, false, 24, boundary)
+            GLES20.glDrawArrays(GLES20.GL_LINES, 0, boundaryVertexCount)
+            GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         }
         GLES20.glDisableVertexAttribArray(positionHandle)
         GLES20.glDisableVertexAttribArray(normalHandle)
