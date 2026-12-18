@@ -24,6 +24,7 @@ class ModelViewport(context: Context) : GLSurfaceView(context) {
     private var moved = false
     private var lastVertices: FloatArray? = null
     private var lastIndices: IntArray? = null
+    private var lastFaceIds: IntArray? = null
     var onTriangleSelected: ((Int) -> Unit)? = null
 
     init {
@@ -32,11 +33,12 @@ class ModelViewport(context: Context) : GLSurfaceView(context) {
         renderMode = RENDERMODE_CONTINUOUSLY
     }
 
-    fun setMesh(vertices: FloatArray, indices: IntArray) {
-        if (lastVertices === vertices && lastIndices === indices) return
+    fun setMesh(vertices: FloatArray, indices: IntArray, faceIds: IntArray) {
+        if (lastVertices === vertices && lastIndices === indices && lastFaceIds === faceIds) return
         lastVertices = vertices
         lastIndices = indices
-        queueEvent { modelRenderer.setMesh(vertices, indices) }
+        lastFaceIds = faceIds
+        queueEvent { modelRenderer.setMesh(vertices, indices, faceIds) }
     }
 
     fun resetView() {
@@ -114,7 +116,7 @@ private class MeshRenderer : GLSurfaceView.Renderer {
     private var normalHandle = 0
     private var mvpHandle = 0
     private var colorHandle = 0
-    private var selectedTriangle = -1
+    private var selectedFaceId = -1
     private var rotationX = 20f
     private var rotationY = -35f
     private var zoomFactor = 1.0f
@@ -124,11 +126,12 @@ private class MeshRenderer : GLSurfaceView.Renderer {
     private val model = FloatArray(16)
     private val mvp = FloatArray(16)
 
-    fun setMesh(vertices: FloatArray, indices: IntArray) {
+    fun setMesh(vertices: FloatArray, indices: IntArray, faceIds: IntArray) {
         if (vertices.size < 9 || indices.size < 3) return
         positions = vertices.copyOf()
         triangles = indices.copyOf()
-        selectedTriangle = -1
+        triangleFaceIds = if (faceIds.size == indices.size / 3) faceIds.copyOf() else IntArray(0)
+        selectedFaceId = -1
         val minX = (0 until vertices.size step 3).minOf { vertices[it] }
         val maxX = (0 until vertices.size step 3).maxOf { vertices[it] }
         val minY = (1 until vertices.size step 3).minOf { vertices[it] }
@@ -255,8 +258,8 @@ private class MeshRenderer : GLSurfaceView.Renderer {
                 hit = t
             }
         }
-        selectedTriangle = hit
-        return hit
+        selectedFaceId = if (hit >= 0 && triangleFaceIds.size == indexCount / 3) triangleFaceIds[hit] else hit + 1
+        return selectedFaceId
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -321,11 +324,16 @@ private class MeshRenderer : GLSurfaceView.Renderer {
         GLES20.glVertexAttribPointer(normalHandle, 3, GLES20.GL_FLOAT, false, 24, vb)
         ib.position(0)
         GLES20.glDrawElements(GLES20.GL_TRIANGLES, indexCount, GLES20.GL_UNSIGNED_INT, ib)
-        if (selectedTriangle >= 0 && selectedTriangle * 3 + 2 < indexCount) {
+        if (selectedFaceId >= 0) {
             GLES20.glUniform3f(colorHandle, 1f, 0.55f, 0.12f)
-            ib.position(selectedTriangle * 3)
             GLES20.glLineWidth(3f)
-            GLES20.glDrawElements(GLES20.GL_LINE_LOOP, 3, GLES20.GL_UNSIGNED_INT, ib)
+            for (triangle in 0 until indexCount / 3) {
+                val faceId = if (triangleFaceIds.size == indexCount / 3) triangleFaceIds[triangle] else triangle + 1
+                if (faceId == selectedFaceId) {
+                    ib.position(triangle * 3)
+                    GLES20.glDrawElements(GLES20.GL_LINE_LOOP, 3, GLES20.GL_UNSIGNED_INT, ib)
+                }
+            }
         }
         GLES20.glDisableVertexAttribArray(positionHandle)
         GLES20.glDisableVertexAttribArray(normalHandle)
