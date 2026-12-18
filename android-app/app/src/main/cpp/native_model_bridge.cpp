@@ -152,3 +152,37 @@ Java_com_mould3r_android_NativeModelBridge_getLastMeshIndices(
     return env->NewIntArray(0);
 #endif
 }
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_mould3r_android_NativeModelBridge_getLastMeshFaceIds(
+    JNIEnv* env, jobject /* thiz */) {
+#ifdef MOULD3R_WITH_OCCT
+    std::lock_guard<std::mutex> lock(g_modelMutex);
+    if (!g_lastImportedModel || g_lastImportedModel->meshes.empty()) return env->NewIntArray(0);
+    size_t total = 0;
+    for (const auto& mesh : g_lastImportedModel->meshes) total += mesh.indices.size() / 3;
+    if (total > static_cast<size_t>(std::numeric_limits<jsize>::max())) return env->NewIntArray(0);
+    std::vector<jint> values;
+    values.reserve(total);
+    uint32_t faceOffset = 0;
+    for (const auto& mesh : g_lastImportedModel->meshes) {
+        const size_t triangleCount = mesh.indices.size() / 3;
+        if (mesh.triangleFaceIds.size() == triangleCount) {
+            for (const auto id : mesh.triangleFaceIds) {
+                const uint64_t mapped = static_cast<uint64_t>(faceOffset) + id;
+                if (mapped > static_cast<uint64_t>(std::numeric_limits<jint>::max())) return env->NewIntArray(0);
+                values.push_back(static_cast<jint>(mapped));
+            }
+            for (const auto id : mesh.triangleFaceIds) faceOffset = std::max(faceOffset, id + faceOffset);
+        } else {
+            for (size_t i = 0; i < triangleCount; ++i) values.push_back(static_cast<jint>(faceOffset + i + 1));
+            faceOffset += static_cast<uint32_t>(triangleCount);
+        }
+    }
+    jintArray result = env->NewIntArray(static_cast<jsize>(values.size()));
+    if (result && !values.empty()) env->SetIntArrayRegion(result, 0, static_cast<jsize>(values.size()), values.data());
+    return result;
+#else
+    return env->NewIntArray(0);
+#endif
+}
