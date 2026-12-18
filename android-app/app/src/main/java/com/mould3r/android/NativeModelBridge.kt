@@ -14,4 +14,5 @@ object NativeModelBridge {
     external fun inspectLocalFile(path: String): String
     external fun getLastMeshVertices(): FloatArray
     external fun getLastMeshIndices(): IntArray
+    external fun getLastMeshFaceIds(): IntArray
 }
