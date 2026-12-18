@@ -15,4 +15,5 @@ object NativeModelBridge {
     external fun getLastMeshVertices(): FloatArray
     external fun getLastMeshIndices(): IntArray
     external fun getLastMeshFaceIds(): IntArray
+    external fun getSelectedFaceBoundaryEdges(faceIds: IntArray): FloatArray
 }
