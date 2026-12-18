@@ -19,6 +19,10 @@ class ModelViewport(context: Context) : GLSurfaceView(context) {
     private var previousX = 0f
     private var previousY = 0f
     private var previousDistance = 0f
+    private var downX = 0f
+    private var downY = 0f
+    private var moved = false
+    var onTriangleSelected: ((Int) -> Unit)? = null
 
     init {
         setEGLContextClientVersion(3)
@@ -39,6 +43,9 @@ class ModelViewport(context: Context) : GLSurfaceView(context) {
             MotionEvent.ACTION_DOWN -> {
                 previousX = event.x
                 previousY = event.y
+                downX = event.x
+                downY = event.y
+                moved = false
                 previousDistance = 0f
                 return true
             }
@@ -47,6 +54,7 @@ class ModelViewport(context: Context) : GLSurfaceView(context) {
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                if (kotlin.math.abs(event.x - downX) + kotlin.math.abs(event.y - downY) > 12f) moved = true
                 if (event.pointerCount >= 2) {
                     val distance = spacing(event)
                     if (previousDistance > 0f && distance > 0f) {
@@ -60,10 +68,19 @@ class ModelViewport(context: Context) : GLSurfaceView(context) {
                 previousY = event.y
                 return true
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                performClick()
+            MotionEvent.ACTION_UP -> {
+                if (!moved) {
+                    val x = event.x
+                    val y = event.y
+                    queueEvent {
+                        val triangle = modelRenderer.pick(x, y, width, height)
+                        post { onTriangleSelected?.invoke(triangle) }
+                    }
+                    performClick()
+                }
                 return true
             }
+            MotionEvent.ACTION_CANCEL -> return true
         }
         return true
     }
@@ -91,6 +108,8 @@ private class MeshRenderer : GLSurfaceView.Renderer {
     private var positionHandle = 0
     private var normalHandle = 0
     private var mvpHandle = 0
+    private var colorHandle = 0
+    private var selectedTriangle = -1
     private var rotationX = 20f
     private var rotationY = -35f
     private var zoomFactor = 1.0f
@@ -104,6 +123,7 @@ private class MeshRenderer : GLSurfaceView.Renderer {
         if (vertices.size < 9 || indices.size < 3) return
         positions = vertices.copyOf()
         triangles = indices.copyOf()
+        selectedTriangle = -1
         val minX = (0 until vertices.size step 3).minOf { vertices[it] }
         val maxX = (0 until vertices.size step 3).maxOf { vertices[it] }
         val minY = (1 until vertices.size step 3).minOf { vertices[it] }
@@ -176,6 +196,64 @@ private class MeshRenderer : GLSurfaceView.Renderer {
         zoomFactor = 1.0f
     }
 
+    fun pick(screenX: Float, screenY: Float, width: Int, height: Int): Int {
+        val vb = vertexBuffer ?: return -1
+        if (width <= 0 || height <= 0 || indexCount < 3) return -1
+        Matrix.setLookAtM(view, 0, 0f, 0f, 4.2f / zoomFactor, 0f, 0f, 0f, 0f, 1f, 0f)
+        Matrix.setIdentityM(model, 0)
+        Matrix.rotateM(model, 0, rotationX, 1f, 0f, 0f)
+        Matrix.rotateM(model, 0, rotationY, 0f, 1f, 0f)
+        Matrix.multiplyMM(mvp, 0, view, 0, model, 0)
+        Matrix.multiplyMM(mvp, 0, projection, 0, mvp, 0)
+        val inverse = FloatArray(16)
+        if (!Matrix.invertM(inverse, 0, mvp, 0)) return -1
+        val nx = 2f * screenX / width - 1f
+        val ny = 1f - 2f * screenY / height
+        val near = FloatArray(4)
+        val far = FloatArray(4)
+        Matrix.multiplyMV(near, 0, inverse, 0, floatArrayOf(nx, ny, -1f, 1f), 0)
+        Matrix.multiplyMV(far, 0, inverse, 0, floatArrayOf(nx, ny, 1f, 1f), 0)
+        if (kotlin.math.abs(near[3]) < 1e-7f || kotlin.math.abs(far[3]) < 1e-7f) return -1
+        val ox = near[0] / near[3]
+        val oy = near[1] / near[3]
+        val oz = near[2] / near[3]
+        val dx = far[0] / far[3] - ox
+        val dy = far[1] / far[3] - oy
+        val dz = far[2] / far[3] - oz
+        var closest = Float.POSITIVE_INFINITY
+        var hit = -1
+        for (t in 0 until indexCount / 3) {
+            val ia = triangles[t * 3] * 6
+            val ib = triangles[t * 3 + 1] * 6
+            val ic = triangles[t * 3 + 2] * 6
+            if (ia + 2 >= vb.capacity() || ib + 2 >= vb.capacity() || ic + 2 >= vb.capacity()) continue
+            val ax = vb.get(ia); val ay = vb.get(ia + 1); val az = vb.get(ia + 2)
+            val e1x = vb.get(ib) - ax; val e1y = vb.get(ib + 1) - ay; val e1z = vb.get(ib + 2) - az
+            val e2x = vb.get(ic) - ax; val e2y = vb.get(ic + 1) - ay; val e2z = vb.get(ic + 2) - az
+            val px = dy * e2z - dz * e2y
+            val py = dz * e2x - dx * e2z
+            val pz = dx * e2y - dy * e2x
+            val det = e1x * px + e1y * py + e1z * pz
+            if (kotlin.math.abs(det) < 1e-7f) continue
+            val invDet = 1f / det
+            val tx = ox - ax; val ty = oy - ay; val tz = oz - az
+            val u = (tx * px + ty * py + tz * pz) * invDet
+            if (u < 0f || u > 1f) continue
+            val qx = ty * e1z - tz * e1y
+            val qy = tz * e1x - tx * e1z
+            val qz = tx * e1y - ty * e1x
+            val v = (dx * qx + dy * qy + dz * qz) * invDet
+            if (v < 0f || u + v > 1f) continue
+            val distance = (e2x * qx + e2y * qy + e2z * qz) * invDet
+            if (distance > 0f && distance < closest) {
+                closest = distance
+                hit = t
+            }
+        }
+        selectedTriangle = hit
+        return hit
+    }
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glClearColor(0.035f, 0.047f, 0.065f, 1f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
@@ -194,9 +272,9 @@ private class MeshRenderer : GLSurfaceView.Renderer {
         val fragmentShader = """
             precision mediump float;
             varying float vLight;
+            uniform vec3 uColor;
             void main() {
-                vec3 base = vec3(0.38, 0.67, 0.88);
-                gl_FragColor = vec4(base * vLight, 1.0);
+                gl_FragColor = vec4(uColor * vLight, 1.0);
             }
         """.trimIndent()
         program = GLES20.glCreateProgram().also {
@@ -207,6 +285,7 @@ private class MeshRenderer : GLSurfaceView.Renderer {
         positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
         normalHandle = GLES20.glGetAttribLocation(program, "aNormal")
         mvpHandle = GLES20.glGetUniformLocation(program, "uMvp")
+        colorHandle = GLES20.glGetUniformLocation(program, "uColor")
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -228,6 +307,7 @@ private class MeshRenderer : GLSurfaceView.Renderer {
         Matrix.multiplyMM(mvp, 0, projection, 0, mvp, 0)
         GLES20.glUseProgram(program)
         GLES20.glUniformMatrix4fv(mvpHandle, 1, false, mvp, 0)
+        GLES20.glUniform3f(colorHandle, 0.38f, 0.67f, 0.88f)
         vb.position(0)
         GLES20.glEnableVertexAttribArray(positionHandle)
         GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 24, vb)
@@ -236,6 +316,12 @@ private class MeshRenderer : GLSurfaceView.Renderer {
         GLES20.glVertexAttribPointer(normalHandle, 3, GLES20.GL_FLOAT, false, 24, vb)
         ib.position(0)
         GLES20.glDrawElements(GLES20.GL_TRIANGLES, indexCount, GLES20.GL_UNSIGNED_INT, ib)
+        if (selectedTriangle >= 0 && selectedTriangle * 3 + 2 < indexCount) {
+            GLES20.glUniform3f(colorHandle, 1f, 0.55f, 0.12f)
+            ib.position(selectedTriangle * 3)
+            GLES20.glLineWidth(3f)
+            GLES20.glDrawElements(GLES20.GL_LINE_LOOP, 3, GLES20.GL_UNSIGNED_INT, ib)
+        }
         GLES20.glDisableVertexAttribArray(positionHandle)
         GLES20.glDisableVertexAttribArray(normalHandle)
     }
