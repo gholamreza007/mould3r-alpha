@@ -55,11 +55,19 @@ class MainActivity : ComponentActivity() {
             )) {
                 Mould3rHome(
                     displayName = { uri -> queryDisplayName(uri) },
+                    showSplitSolid = { partIndex, done ->
+                        ioExecutor.execute {
+                            val vertices = runCatching { NativeModelBridge.getSplitSolidVertices(partIndex) }.getOrDefault(floatArrayOf())
+                            val indices = runCatching { NativeModelBridge.getSplitSolidIndices(partIndex) }.getOrDefault(intArrayOf())
+                            runOnUiThread { done(vertices, indices) }
+                        }
+                    },
                     analyzePartingSplit = { axis, offset, done ->
                         ioExecutor.execute {
                             val result = runCatching { NativeModelBridge.splitModelByPlane(axis, offset) }
                                 .getOrElse { error -> "BREP split error: ${error.message ?: "unknown error"}" }
-                            runOnUiThread { done(result) }
+                            val count = if (result.startsWith("BREP split successful")) NativeModelBridge.getSplitSolidCount() else 0
+                            runOnUiThread { done(result, count) }
                         }
                     },
                     extractBoundaryEdges = { faceIds, done ->
@@ -113,7 +121,8 @@ private fun Mould3rHome(
     displayName: (Uri) -> String,
     cacheDocument: (Uri, (Result<Triple<ModelDocumentCache.CachedModel, String, Triple<FloatArray, IntArray, IntArray>>>) -> Unit) -> Unit,
     extractBoundaryEdges: (IntArray, (FloatArray) -> Unit) -> Unit,
-    analyzePartingSplit: (Int, Float, (String) -> Unit) -> Unit
+    analyzePartingSplit: (Int, Float, (String, Int) -> Unit) -> Unit,
+    showSplitSolid: (Int, (FloatArray, IntArray) -> Unit) -> Unit
 ) {
     var selectedModel by remember { mutableStateOf<Uri?>(null) }
     var selectedName by remember { mutableStateOf<String?>(null) }
@@ -129,6 +138,11 @@ private fun Mould3rHome(
     var partingPlaneOffset by remember { mutableStateOf(0f) }
     var partingSplitStatus by remember { mutableStateOf("") }
     var isSplitting by remember { mutableStateOf(false) }
+    var splitSolidCount by remember { mutableStateOf(0) }
+    var showingSplitSolid by remember { mutableStateOf(false) }
+    var originalMeshVertices by remember { mutableStateOf(floatArrayOf()) }
+    var originalMeshIndices by remember { mutableStateOf(intArrayOf()) }
+    var originalMeshFaceIds by remember { mutableStateOf(intArrayOf()) }
     var importStatus by remember { mutableStateOf("No model loaded") }
     var isCopying by remember { mutableStateOf(false) }
     var viewport by remember { mutableStateOf<ModelViewport?>(null) }
@@ -156,6 +170,12 @@ private fun Mould3rHome(
                     meshVertices = mesh.first
                     meshIndices = mesh.second
                     meshFaceIds = mesh.third
+                    originalMeshVertices = mesh.first
+                    originalMeshIndices = mesh.second
+                    originalMeshFaceIds = mesh.third
+                    splitSolidCount = 0
+                    showingSplitSolid = false
+                    partingSplitStatus = ""
                     selectedTriangleIndex = intArrayOf()
                     boundaryEdges = floatArrayOf()
                     boundaryStatus = ""
@@ -314,8 +334,10 @@ private fun Mould3rHome(
                         onClick = {
                             isSplitting = true
                             partingSplitStatus = "Running OpenCascade BREP split…"
-                            analyzePartingSplit(partingPlaneAxis, partingPlaneOffset) { result ->
+                            analyzePartingSplit(partingPlaneAxis, partingPlaneOffset) { result, count ->
                                 partingSplitStatus = result
+                                splitSolidCount = count
+                                showingSplitSolid = false
                                 isSplitting = false
                             }
                         },
@@ -328,6 +350,49 @@ private fun Mould3rHome(
                         color = Color(0xFF8794A5), fontSize = 10.sp)
                     if (partingSplitStatus.isNotEmpty()) {
                         Text(partingSplitStatus, color = MaterialTheme.colorScheme.secondary, fontSize = 11.sp)
+                    }
+                    if (splitSolidCount > 0) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    meshVertices = originalMeshVertices
+                                    meshIndices = originalMeshIndices
+                                    meshFaceIds = originalMeshFaceIds
+                                    showingSplitSolid = false
+                                    selectedTriangleIndex = intArrayOf()
+                                    boundaryEdges = floatArrayOf()
+                                    viewport?.setMesh(meshVertices, meshIndices, meshFaceIds)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF293342))
+                            ) { Text("Original") }
+                            (0 until splitSolidCount).forEach { part ->
+                                Button(
+                                    onClick = {
+                                        showSplitSolid(part) { vertices, indices ->
+                                            if (vertices.isNotEmpty() && indices.isNotEmpty()) {
+                                                meshVertices = vertices
+                                                meshIndices = indices
+                                                meshFaceIds = intArrayOf()
+                                                showingSplitSolid = true
+                                                selectedTriangleIndex = intArrayOf()
+                                                boundaryEdges = floatArrayOf()
+                                                boundaryStatus = ""
+                                                viewport?.setMesh(vertices, indices, intArrayOf())
+                                                viewport?.setBoundaryEdges(floatArrayOf())
+                                            } else {
+                                                partingSplitStatus = "Could not triangulate mould half ${part + 1}."
+                                            }
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3B5368))
+                                ) { Text("Half ${part + 1}") }
+                            }
+                        }
+                        Text(
+                            if (showingSplitSolid) "Showing one extracted BREP mould half. Select Original to return to the full model."
+                            else "Split solids are ready. Choose a half to inspect its 3D geometry.",
+                            color = Color(0xFF9ADBC8), fontSize = 10.sp
+                        )
                     }
                 }
             }
