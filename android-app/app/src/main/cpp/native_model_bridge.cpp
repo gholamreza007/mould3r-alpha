@@ -623,6 +623,22 @@ Java_com_mould3r_android_NativeModelBridge_getUndercutCandidateFaceIds(JNIEnv* e
 #endif
 }
 
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_mould3r_android_NativeModelBridge_getUndercutCandidateRegionIds(JNIEnv* env, jobject) {
+#ifdef MOULD3R_WITH_OCCT
+    std::lock_guard<std::mutex> lock(g_modelMutex);
+    if (g_undercutCandidateRegionIds.size() > static_cast<size_t>(std::numeric_limits<jsize>::max()))
+        return env->NewIntArray(0);
+    jintArray result = env->NewIntArray(static_cast<jsize>(g_undercutCandidateRegionIds.size()));
+    if (result && !g_undercutCandidateRegionIds.empty())
+        env->SetIntArrayRegion(result, 0, static_cast<jsize>(g_undercutCandidateRegionIds.size()),
+                               g_undercutCandidateRegionIds.data());
+    return result;
+#else
+    return env->NewIntArray(0);
+#endif
+}
+
 extern "C" JNIEXPORT jint JNICALL
 Java_com_mould3r_android_NativeModelBridge_getSplitSolidCount(JNIEnv*, jobject) {
 #ifdef MOULD3R_WITH_OCCT
