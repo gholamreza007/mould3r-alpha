@@ -22,6 +22,8 @@ class ModelViewport(context: Context) : GLSurfaceView(context) {
     private var downX = 0f
     private var downY = 0f
     private var moved = false
+    private var lastVertices: FloatArray? = null
+    private var lastIndices: IntArray? = null
     var onTriangleSelected: ((Int) -> Unit)? = null
 
     init {
@@ -31,6 +33,9 @@ class ModelViewport(context: Context) : GLSurfaceView(context) {
     }
 
     fun setMesh(vertices: FloatArray, indices: IntArray) {
+        if (lastVertices === vertices && lastIndices === indices) return
+        lastVertices = vertices
+        lastIndices = indices
         queueEvent { modelRenderer.setMesh(vertices, indices) }
     }
 
