@@ -107,6 +107,7 @@ private fun Mould3rHome(
     var meshIndices by remember { mutableStateOf(intArrayOf()) }
     var importStatus by remember { mutableStateOf("No model loaded") }
     var isCopying by remember { mutableStateOf(false) }
+    var viewport by remember { mutableStateOf<ModelViewport?>(null) }
 
     val openModel = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -157,8 +158,14 @@ private fun Mould3rHome(
                 if (importSucceeded && meshVertices.isNotEmpty() && meshIndices.isNotEmpty()) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
-                        factory = { context -> ModelViewport(context).apply { setMesh(meshVertices, meshIndices) } },
-                        update = { it.setMesh(meshVertices, meshIndices) }
+                        factory = { context -> ModelViewport(context).also { view ->
+                            viewport = view
+                            view.setMesh(meshVertices, meshIndices)
+                        } },
+                        update = { view ->
+                            viewport = view
+                            view.setMesh(meshVertices, meshIndices)
+                        }
                     )
                 } else {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -182,6 +189,15 @@ private fun Mould3rHome(
                             Text(selectedName!!, color = MaterialTheme.colorScheme.secondary,
                                 fontSize = 12.sp, maxLines = 2)
                         }
+                    }
+                }
+            }
+
+            if (importSucceeded && meshVertices.isNotEmpty()) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Button(onClick = { viewport?.resetView() },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF263746))) {
+                        Text("Reset view")
                     }
                 }
             }
