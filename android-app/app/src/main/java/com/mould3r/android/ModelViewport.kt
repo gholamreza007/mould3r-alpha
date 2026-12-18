@@ -160,6 +160,8 @@ private class MeshRenderer : GLSurfaceView.Renderer {
         triangles = indices.copyOf()
         triangleFaceIds = if (faceIds.size == indices.size / 3) faceIds.copyOf() else IntArray(0)
         selectedFaceIds.clear()
+        undercutPointBuffer = null
+        undercutPointCount = 0
         selectedIndexBuffer = null
         selectedIndexCount = 0
         val minX = (0 until vertices.size step 3).minOf { vertices[it] }
