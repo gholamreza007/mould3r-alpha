@@ -13,7 +13,7 @@ import java.nio.IntBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
-/** Lightweight touch-operated OpenGL ES 2.0 triangle-mesh viewer. */
+/** Touch-operated OpenGL ES 3.0 viewer with STEP face picking. */
 class ModelViewport(context: Context) : GLSurfaceView(context) {
     private val modelRenderer = MeshRenderer()
     private var previousX = 0f
@@ -65,11 +65,14 @@ class ModelViewport(context: Context) : GLSurfaceView(context) {
                 if (event.pointerCount >= 2) {
                     val distance = spacing(event)
                     if (previousDistance > 0f && distance > 0f) {
-                        modelRenderer.zoom(distance / previousDistance)
+                        val factor = distance / previousDistance
+                        queueEvent { modelRenderer.zoom(factor) }
                     }
                     previousDistance = distance
                 } else {
-                    modelRenderer.rotate(event.x - previousX, event.y - previousY)
+                    val dx = event.x - previousX
+                    val dy = event.y - previousY
+                    queueEvent { modelRenderer.rotate(dx, dy) }
                 }
                 previousX = event.x
                 previousY = event.y
