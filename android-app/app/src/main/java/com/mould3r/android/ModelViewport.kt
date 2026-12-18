@@ -1,0 +1,239 @@
+package com.mould3r.android
+
+import android.content.Context
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import android.opengl.Matrix
+import android.view.MotionEvent
+import kotlin.math.max
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.nio.IntBuffer
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+
+/** Lightweight touch-operated OpenGL ES 2.0 triangle-mesh viewer. */
+class ModelViewport(context: Context) : GLSurfaceView(context) {
+    private val modelRenderer = MeshRenderer()
+    private var previousX = 0f
+    private var previousY = 0f
+    private var previousDistance = 0f
+
+    init {
+        setEGLContextClientVersion(2)
+        setRenderer(modelRenderer)
+        renderMode = RENDERMODE_CONTINUOUSLY
+    }
+
+    fun setMesh(vertices: FloatArray, indices: IntArray) {
+        queueEvent { modelRenderer.setMesh(vertices, indices) }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                previousX = event.x
+                previousY = event.y
+                previousDistance = 0f
+                return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                previousDistance = spacing(event)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (event.pointerCount >= 2) {
+                    val distance = spacing(event)
+                    if (previousDistance > 0f && distance > 0f) {
+                        modelRenderer.zoom(distance / previousDistance)
+                    }
+                    previousDistance = distance
+                } else {
+                    modelRenderer.rotate(event.x - previousX, event.y - previousY)
+                }
+                previousX = event.x
+                previousY = event.y
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                performClick()
+                return true
+            }
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
+    private fun spacing(event: MotionEvent): Float {
+        if (event.pointerCount < 2) return 0f
+        val dx = event.getX(0) - event.getX(1)
+        val dy = event.getY(0) - event.getY(1)
+        return kotlin.math.sqrt(dx * dx + dy * dy)
+    }
+}
+
+private class MeshRenderer : GLSurfaceView.Renderer {
+    @Volatile private var positions = FloatArray(0)
+    @Volatile private var triangles = IntArray(0)
+    private var vertexBuffer: FloatBuffer? = null
+    private var indexBuffer: IntBuffer? = null
+    private var indexCount = 0
+    private var program = 0
+    private var positionHandle = 0
+    private var normalHandle = 0
+    private var mvpHandle = 0
+    private var rotationX = 20f
+    private var rotationY = -35f
+    private var zoomFactor = 1.0f
+    private var aspect = 1f
+    private val projection = FloatArray(16)
+    private val view = FloatArray(16)
+    private val model = FloatArray(16)
+    private val mvp = FloatArray(16)
+
+    fun setMesh(vertices: FloatArray, indices: IntArray) {
+        if (vertices.size < 9 || indices.size < 3) return
+        positions = vertices.copyOf()
+        triangles = indices.copyOf()
+        val minX = (0 until vertices.size step 3).minOf { vertices[it] }
+        val maxX = (0 until vertices.size step 3).maxOf { vertices[it] }
+        val minY = (1 until vertices.size step 3).minOf { vertices[it] }
+        val maxY = (1 until vertices.size step 3).maxOf { vertices[it] }
+        val minZ = (2 until vertices.size step 3).minOf { vertices[it] }
+        val maxZ = (2 until vertices.size step 3).maxOf { vertices[it] }
+        val cx = (minX + maxX) * 0.5f
+        val cy = (minY + maxY) * 0.5f
+        val cz = (minZ + maxZ) * 0.5f
+        val extent = max(max(maxX - minX, maxY - minY), maxZ - minZ).coerceAtLeast(0.0001f)
+        val scale = 2f / extent
+
+        val normals = FloatArray(vertices.size)
+        for (i in indices.indices step 3) {
+            if (i + 2 >= indices.size) break
+            val a = indices[i] * 3
+            val b = indices[i + 1] * 3
+            val c = indices[i + 2] * 3
+            if (a + 2 >= vertices.size || b + 2 >= vertices.size || c + 2 >= vertices.size) continue
+            val abx = vertices[b] - vertices[a]
+            val aby = vertices[b + 1] - vertices[a + 1]
+            val abz = vertices[b + 2] - vertices[a + 2]
+            val acx = vertices[c] - vertices[a]
+            val acy = vertices[c + 1] - vertices[a + 1]
+            val acz = vertices[c + 2] - vertices[a + 2]
+            val nx = aby * acz - abz * acy
+            val ny = abz * acx - abx * acz
+            val nz = abx * acy - aby * acx
+            for (v in intArrayOf(a, b, c)) {
+                normals[v] += nx
+                normals[v + 1] += ny
+                normals[v + 2] += nz
+            }
+        }
+
+        val packed = FloatArray((vertices.size / 3) * 6)
+        for (v in 0 until vertices.size / 3) {
+            val p = v * 3
+            val o = v * 6
+            packed[o] = (vertices[p] - cx) * scale
+            packed[o + 1] = (vertices[p + 1] - cy) * scale
+            packed[o + 2] = (vertices[p + 2] - cz) * scale
+            val nx = normals[p]
+            val ny = normals[p + 1]
+            val nz = normals[p + 2]
+            val length = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.00001f)
+            packed[o + 3] = nx / length
+            packed[o + 4] = ny / length
+            packed[o + 5] = nz / length
+        }
+        vertexBuffer = ByteBuffer.allocateDirect(packed.size * 4).order(ByteOrder.nativeOrder())
+            .asFloatBuffer().apply { put(packed); position(0) }
+        indexBuffer = ByteBuffer.allocateDirect(indices.size * 4).order(ByteOrder.nativeOrder())
+            .asIntBuffer().apply { put(indices); position(0) }
+        indexCount = indices.size
+    }
+
+    fun rotate(dx: Float, dy: Float) {
+        rotationY += dx * 0.55f
+        rotationX = (rotationX + dy * 0.55f).coerceIn(-89f, 89f)
+    }
+
+    fun zoom(factor: Float) {
+        zoomFactor = (zoomFactor * factor).coerceIn(0.25f, 8f)
+    }
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        GLES20.glClearColor(0.035f, 0.047f, 0.065f, 1f)
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glEnable(GLES20.GL_CULL_FACE)
+        val vertexShader = """
+            attribute vec3 aPosition;
+            attribute vec3 aNormal;
+            uniform mat4 uMvp;
+            varying float vLight;
+            void main() {
+                vec3 n = normalize(aNormal);
+                vLight = 0.32 + 0.68 * max(dot(n, normalize(vec3(0.35, 0.7, 0.8))), 0.0);
+                gl_Position = uMvp * vec4(aPosition, 1.0);
+            }
+        """.trimIndent()
+        val fragmentShader = """
+            precision mediump float;
+            varying float vLight;
+            void main() {
+                vec3 base = vec3(0.38, 0.67, 0.88);
+                gl_FragColor = vec4(base * vLight, 1.0);
+            }
+        """.trimIndent()
+        program = GLES20.glCreateProgram().also {
+            GLES20.glAttachShader(it, compile(GLES20.GL_VERTEX_SHADER, vertexShader))
+            GLES20.glAttachShader(it, compile(GLES20.GL_FRAGMENT_SHADER, fragmentShader))
+            GLES20.glLinkProgram(it)
+        }
+        positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
+        normalHandle = GLES20.glGetAttribLocation(program, "aNormal")
+        mvpHandle = GLES20.glGetUniformLocation(program, "uMvp")
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        GLES20.glViewport(0, 0, width, height)
+        aspect = width.toFloat() / height.coerceAtLeast(1)
+        Matrix.perspectiveM(projection, 0, 42f, aspect, 0.1f, 50f)
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        val vb = vertexBuffer ?: return
+        val ib = indexBuffer ?: return
+        if (indexCount == 0) return
+        Matrix.setLookAtM(view, 0, 0f, 0f, 4.2f / zoomFactor, 0f, 0f, 0f, 0f, 1f, 0f)
+        Matrix.setIdentityM(model, 0)
+        Matrix.rotateM(model, 0, rotationX, 1f, 0f, 0f)
+        Matrix.rotateM(model, 0, rotationY, 0f, 1f, 0f)
+        Matrix.multiplyMM(mvp, 0, view, 0, model, 0)
+        Matrix.multiplyMM(mvp, 0, projection, 0, mvp, 0)
+        GLES20.glUseProgram(program)
+        GLES20.glUniformMatrix4fv(mvpHandle, 1, false, mvp, 0)
+        vb.position(0)
+        GLES20.glEnableVertexAttribArray(positionHandle)
+        GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 24, vb)
+        vb.position(3)
+        GLES20.glEnableVertexAttribArray(normalHandle)
+        GLES20.glVertexAttribPointer(normalHandle, 3, GLES20.GL_FLOAT, false, 24, vb)
+        ib.position(0)
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, indexCount, GLES20.GL_UNSIGNED_INT, ib)
+        GLES20.glDisableVertexAttribArray(positionHandle)
+        GLES20.glDisableVertexAttribArray(normalHandle)
+    }
+
+    private fun compile(type: Int, source: String): Int {
+        val shader = GLES20.glCreateShader(type)
+        GLES20.glShaderSource(shader, source)
+        GLES20.glCompileShader(shader)
+        return shader
+    }
+}
