@@ -338,7 +338,7 @@ private fun Mould3rHome(
                         undercutStatus.ifEmpty { "Choose the mould opening direction, then scan face orientations." },
                         color = Color(0xFFB8C8C0), fontSize = 11.sp
                     )
-                    Text("Samples each STEP face at multiple points and reports draft-angle ranges plus reverse/side/pull-facing regions. Visibility and collision checks are not yet included.",
+                    Text("Samples trimmed STEP faces, tests visibility along both pull directions with geometric rays, and reports blocked-both-side candidates plus draft angles. This is a screening result; it does not replace full mouldability or collision validation.",
                         color = Color(0xFF8794A5), fontSize = 10.sp)
                 }
             }
