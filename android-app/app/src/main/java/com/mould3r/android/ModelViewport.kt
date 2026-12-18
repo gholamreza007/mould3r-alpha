@@ -53,28 +53,6 @@ class ModelViewport(context: Context) : GLSurfaceView(context) {
         queueEvent { modelRenderer.setUndercutCandidatePoints(points) }
     }
 
-    fun setUndercutCandidatePoints(points: FloatArray) {
-        if (points.size < 3 || points.size % 3 != 0) {
-            undercutPointBuffer = null
-            undercutPointCount = 0
-            return
-        }
-        val packed = FloatArray((points.size / 3) * 6)
-        for (i in points.indices step 3) {
-            val vertex = i / 3
-            val out = vertex * 6
-            packed[out] = (points[i] - modelCenterX) * modelScale
-            packed[out + 1] = (points[i + 1] - modelCenterY) * modelScale
-            packed[out + 2] = (points[i + 2] - modelCenterZ) * modelScale
-            packed[out + 3] = 0f
-            packed[out + 4] = 0f
-            packed[out + 5] = 1f
-        }
-        undercutPointBuffer = ByteBuffer.allocateDirect(packed.size * 4)
-            .order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(packed); position(0) }
-        undercutPointCount = points.size / 3
-    }
-
     fun setPartingPlane(axis: Int, offset: Float) {
         queueEvent { modelRenderer.setPartingPlane(axis, offset) }
     }
@@ -265,6 +243,28 @@ private class MeshRenderer : GLSurfaceView.Renderer {
         boundaryBuffer = ByteBuffer.allocateDirect(packed.size * 4).order(ByteOrder.nativeOrder())
             .asFloatBuffer().apply { put(packed); position(0) }
         boundaryVertexCount = edges.size / 3
+    }
+
+    fun setUndercutCandidatePoints(points: FloatArray) {
+        if (points.size < 3 || points.size % 3 != 0) {
+            undercutPointBuffer = null
+            undercutPointCount = 0
+            return
+        }
+        val packed = FloatArray((points.size / 3) * 6)
+        for (i in points.indices step 3) {
+            val vertex = i / 3
+            val out = vertex * 6
+            packed[out] = (points[i] - modelCenterX) * modelScale
+            packed[out + 1] = (points[i + 1] - modelCenterY) * modelScale
+            packed[out + 2] = (points[i + 2] - modelCenterZ) * modelScale
+            packed[out + 3] = 0f
+            packed[out + 4] = 0f
+            packed[out + 5] = 1f
+        }
+        undercutPointBuffer = ByteBuffer.allocateDirect(packed.size * 4)
+            .order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(packed); position(0) }
+        undercutPointCount = points.size / 3
     }
 
     fun setPartingPlane(axis: Int, offset: Float) {
