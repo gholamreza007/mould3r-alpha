@@ -34,6 +34,10 @@
 #include <opencascade/BRep_Tool.hxx>
 #include <opencascade/Poly_Triangulation.hxx>
 #include <opencascade/TopLoc_Location.hxx>
+#include <opencascade/BRepAdaptor_Surface.hxx>
+#include <opencascade/BRepLProp_SLProps.hxx>
+#include <opencascade/Precision.hxx>
+#include <opencascade/TopAbs_Orientation.hxx>
 #endif
 
 namespace {
@@ -334,6 +338,71 @@ Java_com_mould3r_android_NativeModelBridge_splitModelByPlane(
 #endif
 }
 
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
+    JNIEnv* env, jobject /* thiz */, jint pullAxis) {
+#ifdef MOULD3R_WITH_OCCT
+    std::lock_guard<std::mutex> lock(g_modelMutex);
+    if (!g_lastImportedModel || !g_lastImportedModel->hasShape ||
+        g_lastImportedModel->shape.IsNull()) {
+        return env->NewStringUTF("Load a STEP model before analysing undercuts.");
+    }
+    if (pullAxis < 0 || pullAxis > 2) {
+        return env->NewStringUTF("Invalid pull direction.");
+    }
+    try {
+        gp_Dir pull(0.0, 0.0, 1.0);
+        if (pullAxis == 0) pull = gp_Dir(1.0, 0.0, 0.0);
+        else if (pullAxis == 1) pull = gp_Dir(0.0, 1.0, 0.0);
+        int analysed = 0;
+        int reverseFacing = 0;
+        int sideFacing = 0;
+        int pullFacing = 0;
+        for (TopExp_Explorer it(g_lastImportedModel->shape, TopAbs_FACE);
+             it.More(); it.Next()) {
+            const TopoDS_Face face = TopoDS::Face(it.Current());
+            BRepAdaptor_Surface surface(face, Standard_True);
+            const double u0 = surface.FirstUParameter();
+            const double u1 = surface.LastUParameter();
+            const double v0 = surface.FirstVParameter();
+            const double v1 = surface.LastVParameter();
+            if (!std::isfinite(u0) || !std::isfinite(u1) ||
+                !std::isfinite(v0) || !std::isfinite(v1) ||
+                std::abs(u1 - u0) > 1.0e6 || std::abs(v1 - v0) > 1.0e6) continue;
+            const double u = (u0 + u1) * 0.5;
+            const double v = (v0 + v1) * 0.5;
+            BRepLProp_SLProps properties(surface, u, v, 1, Precision::Confusion());
+            if (!properties.IsNormalDefined()) continue;
+            gp_Dir normal = properties.Normal();
+            if (face.Orientation() == TopAbs_REVERSED) normal.Reverse();
+            const double alignment = normal.Dot(pull);
+            ++analysed;
+            if (alignment < -0.15) ++reverseFacing;
+            else if (alignment > 0.15) ++pullFacing;
+            else ++sideFacing;
+        }
+        const std::string message =
+            "Pull-direction face scan · analysed=" + std::to_string(analysed) +
+            " · reverse-facing candidates=" + std::to_string(reverseFacing) +
+            " · side-facing=" + std::to_string(sideFacing) +
+            " · pull-facing=" + std::to_string(pullFacing) +
+            " · direction=" + std::string(pullAxis == 0 ? "X" : pullAxis == 1 ? "Y" : "Z") +
+            ". Screening only: reverse-facing faces are undercut candidates, not a visibility-certified undercut result.";
+        return env->NewStringUTF(message.c_str());
+    } catch (const Standard_Failure& error) {
+        const char* detail = error.GetMessageString();
+        const std::string message = std::string("Undercut scan failed: ") +
+            (detail ? detail : "unknown OpenCascade error");
+        return env->NewStringUTF(message.c_str());
+    } catch (const std::exception& error) {
+        const std::string message = std::string("Undercut scan failed: ") + error.what();
+        return env->NewStringUTF(message.c_str());
+    }
+#else
+    return env->NewStringUTF("This APK was built without OpenCascade BREP support.");
+#endif
+}
 
 extern "C" JNIEXPORT jint JNICALL
 Java_com_mould3r_android_NativeModelBridge_getSplitSolidCount(JNIEnv*, jobject) {
