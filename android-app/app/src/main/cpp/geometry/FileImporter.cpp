@@ -262,8 +262,10 @@ FileImporter::ImportResult FileImporter::ImportSTEP(const std::string& path,
     std::unordered_map<VertexKey, uint32_t, VertexKeyHash> weld;
     std::vector<uint32_t> nodeMap;
 
+    uint32_t sourceFaceId = 0;
     for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next())
     {
+        ++sourceFaceId;
         const TopoDS_Face face = TopoDS::Face(ex.Current());
 
         TopLoc_Location loc;
@@ -299,6 +301,7 @@ FileImporter::ImportResult FileImporter::ImportSTEP(const std::string& path,
             mesh.indices.push_back(nodeMap[(size_t)n1]);
             mesh.indices.push_back(nodeMap[(size_t)n2]);
             mesh.indices.push_back(nodeMap[(size_t)n3]);
+            mesh.triangleFaceIds.push_back(sourceFaceId);
         }
     }
 
