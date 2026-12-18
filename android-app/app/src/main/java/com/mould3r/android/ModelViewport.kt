@@ -108,6 +108,7 @@ class ModelViewport(context: Context) : GLSurfaceView(context) {
 private class MeshRenderer : GLSurfaceView.Renderer {
     @Volatile private var positions = FloatArray(0)
     @Volatile private var triangles = IntArray(0)
+    @Volatile private var triangleFaceIds = IntArray(0)
     private var vertexBuffer: FloatBuffer? = null
     private var indexBuffer: IntBuffer? = null
     private var selectedIndexBuffer: IntBuffer? = null
