@@ -21,6 +21,7 @@
 #include <opencascade/TopTools_IndexedMapOfShape.hxx>
 #include <opencascade/BRepAlgoAPI_Splitter.hxx>
 #include <opencascade/BRepBndLib.hxx>
+#include <opencascade/Bnd_Box.hxx>
 #include <opencascade/BRepBuilderAPI_MakeFace.hxx>
 #include <opencascade/BRepGProp.hxx>
 #include <opencascade/GProp_GProps.hxx>
