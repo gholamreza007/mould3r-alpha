@@ -1,0 +1,122 @@
+name: Build OpenCascade for Android
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/android-occt.yml"
+      - "android-app/app/src/main/cpp/**"
+      - "android-app/app/src/main/java/**"
+      - "android-app/app/src/main/AndroidManifest.xml"
+      - "android-app/app/build.gradle.kts"
+    branches:
+      - "android/**"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  occt-arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ndk;27.2.12479018 cmake;3.22.1
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+
+      - name: Download pinned OpenCascade source
+        run: |
+          curl -L --fail --retry 3 \
+            https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/V7_9_3.tar.gz \
+            -o occt.tar.gz
+          echo "5ecf094ec6b12d5413dfb851d8c3590c354058aee556e32e408bdfbf8c357d57  occt.tar.gz" | sha256sum -c -
+          tar -xzf occt.tar.gz
+
+      - name: Configure OpenCascade for Android ARM64
+        run: |
+          NDK="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
+          OCCT_SRC="$(find . -maxdepth 1 -type d -name 'OCCT-*' -print -quit)"
+          test -n "$OCCT_SRC"
+          echo "Using OpenCascade source: $OCCT_SRC"
+          cmake -S "$OCCT_SRC" -B build/occt-arm64 -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-26 \
+            -DANDROID_STL=c++_shared \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PWD/occt-prefix/arm64-v8a" \
+            -DBUILD_LIBRARY_TYPE=Shared \
+            -DBUILD_MODULE_Draw=OFF \
+            -DBUILD_SAMPLES_QT=OFF \
+            -DBUILD_DOC_Overview=OFF \
+            -DUSE_TCL=OFF \
+            -DUSE_TK=OFF \
+            -DUSE_FREETYPE=OFF \
+            -DUSE_FREEIMAGE=OFF \
+            -DUSE_TBB=OFF \
+            -DUSE_VTK=OFF \
+            -DUSE_RAPIDJSON=OFF \
+            -DUSE_OPENVR=OFF \
+            -DUSE_DRACO=OFF \
+            -DUSE_FFMPEG=OFF
+
+      - name: Build and install OpenCascade
+        run: |
+          cmake --build build/occt-arm64 --target install --parallel 2
+
+      - name: Verify STEP toolkits and headers
+        run: |
+          test -f occt-prefix/arm64-v8a/include/opencascade/STEPControl_Reader.hxx
+          test -f occt-prefix/arm64-v8a/lib/libTKDESTEP.so
+          test -f occt-prefix/arm64-v8a/lib/libTKernel.so
+          find occt-prefix/arm64-v8a/lib -maxdepth 1 -name 'libTK*.so' | wc -l
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Package OpenCascade shared libraries for Android
+        run: |
+          mkdir -p android-app/app/src/main/jniLibs/arm64-v8a
+          cp occt-prefix/arm64-v8a/lib/*.so android-app/app/src/main/jniLibs/arm64-v8a/
+
+      - name: Build Android APK with native STEP importer
+        working-directory: android-app
+        env:
+          OCCT_ROOT: ${{ github.workspace }}/occt-prefix/arm64-v8a
+        run: gradle --no-daemon :app:assembleDebug
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mould3r-android-arm64-step-debug
+          path: android-app/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload OpenCascade ARM64 SDK
+        uses: actions/upload-artifact@v4
+        with:
+          name: occt-7.9.3-android-arm64
+          path: occt-prefix/arm64-v8a/
+          if-no-files-found: error
+          retention-days: 14
