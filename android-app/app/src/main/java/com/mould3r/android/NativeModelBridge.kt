@@ -17,6 +17,7 @@ object NativeModelBridge {
     external fun getLastMeshFaceIds(): IntArray
     external fun getSelectedFaceBoundaryEdges(faceIds: IntArray): FloatArray
     external fun splitModelByPlane(axis: Int, offset: Float): String
+    external fun analyzeUndercuts(pullAxis: Int): String
     external fun getSplitSolidCount(): Int
     external fun getSplitSolidVertices(partIndex: Int): FloatArray
     external fun getSplitSolidIndices(partIndex: Int): IntArray
