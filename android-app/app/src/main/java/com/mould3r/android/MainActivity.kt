@@ -72,7 +72,10 @@ class MainActivity : ComponentActivity() {
                             val faceIds = if (result.startsWith("Pull ")) runCatching {
                                 NativeModelBridge.getUndercutCandidateFaceIds()
                             }.getOrDefault(intArrayOf()) else intArrayOf()
-                            runOnUiThread { done(result, points, faceIds) }
+                            val regionIds = if (result.startsWith("Pull ")) runCatching {
+                                NativeModelBridge.getUndercutCandidateRegionIds()
+                            }.getOrDefault(intArrayOf()) else intArrayOf()
+                            runOnUiThread { done(result, points, faceIds, regionIds) }
                         }
                     },
                     analyzePartingSplit = { axis, offset, done ->
@@ -135,7 +138,7 @@ private fun Mould3rHome(
     cacheDocument: (Uri, (Result<Triple<ModelDocumentCache.CachedModel, String, Triple<FloatArray, IntArray, IntArray>>>) -> Unit) -> Unit,
     extractBoundaryEdges: (IntArray, (FloatArray) -> Unit) -> Unit,
     analyzePartingSplit: (Int, Float, (String, Int) -> Unit) -> Unit,
-    analyzeUndercuts: (Int, (String, FloatArray, IntArray) -> Unit) -> Unit,
+    analyzeUndercuts: (Int, (String, FloatArray, IntArray, IntArray) -> Unit) -> Unit,
     showSplitSolid: (Int, (FloatArray, IntArray) -> Unit) -> Unit
 ) {
     var selectedModel by remember { mutableStateOf<Uri?>(null) }
@@ -152,6 +155,7 @@ private fun Mould3rHome(
     var undercutStatus by remember { mutableStateOf("") }
     var undercutCandidatePoints by remember { mutableStateOf(floatArrayOf()) }
     var undercutCandidateFaceIds by remember { mutableStateOf(intArrayOf()) }
+    var undercutCandidateRegionIds by remember { mutableStateOf(intArrayOf()) }
     var isAnalysingUndercuts by remember { mutableStateOf(false) }
     var partingPlaneAxis by remember { mutableStateOf(2) }
     var partingPlaneOffset by remember { mutableStateOf(0f) }
@@ -178,6 +182,7 @@ private fun Mould3rHome(
             boundaryEdges = floatArrayOf()
             undercutCandidatePoints = floatArrayOf()
             undercutCandidateFaceIds = intArrayOf()
+            undercutCandidateRegionIds = intArrayOf()
             undercutStatus = ""
             boundaryStatus = ""
             importStatus = "Copying model into app storage…"
@@ -202,6 +207,7 @@ private fun Mould3rHome(
                     boundaryEdges = floatArrayOf()
                     undercutCandidatePoints = floatArrayOf()
                     undercutCandidateFaceIds = intArrayOf()
+                    undercutCandidateRegionIds = intArrayOf()
                     undercutStatus = ""
                     boundaryStatus = ""
                 }.onFailure { error ->
@@ -244,7 +250,7 @@ private fun Mould3rHome(
                             view.setMesh(meshVertices, meshIndices, meshFaceIds)
                             view.setBoundaryEdges(boundaryEdges)
                             view.setUndercutCandidatePoints(undercutCandidatePoints)
-                            view.setUndercutCandidateFaceIds(undercutCandidateFaceIds)
+                            view.setUndercutCandidateFaceRegions(undercutCandidateFaceIds, undercutCandidateRegionIds)
                             view.setPartingPlane(partingPlaneAxis, partingPlaneOffset)
                         } },
                         update = { view ->
@@ -343,12 +349,13 @@ private fun Mould3rHome(
                             onClick = {
                                 isAnalysingUndercuts = true
                                 undercutStatus = "Scanning STEP face normals…"
-                                analyzeUndercuts(pullDirectionAxis) { result, points, faceIds ->
+                                analyzeUndercuts(pullDirectionAxis) { result, points, faceIds, regionIds ->
                                     undercutStatus = result
                                     undercutCandidatePoints = points
                                     undercutCandidateFaceIds = faceIds
+                                    undercutCandidateRegionIds = regionIds
                                     viewport?.setUndercutCandidatePoints(points)
-                                    viewport?.setUndercutCandidateFaceIds(faceIds)
+                                    viewport?.setUndercutCandidateFaceRegions(faceIds, regionIds)
                                     isAnalysingUndercuts = false
                                 }
                             },
@@ -360,7 +367,7 @@ private fun Mould3rHome(
                         undercutStatus.ifEmpty { "Choose the mould opening direction, then scan face orientations." },
                         color = Color(0xFFB8C8C0), fontSize = 11.sp
                     )
-                    Text("Red faces = candidate side-action regions; red crosses = blocked sample points. Samples trimmed STEP faces, tests visibility along both pull directions with geometric rays, and reports blocked-both-side candidates plus draft angles. This is a screening result; it does not replace full mouldability or collision validation.",
+                    Text("Each colour = a separate edge-connected side-action candidate region; red crosses = blocked sample points. This is geometric screening, not full mouldability or collision validation.",
                         color = Color(0xFF8794A5), fontSize = 10.sp)
                 }
             }
