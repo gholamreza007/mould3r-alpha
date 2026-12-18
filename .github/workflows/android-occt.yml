@@ -6,6 +6,8 @@ on:
     paths:
       - ".github/workflows/android-occt.yml"
       - "android-app/app/src/main/cpp/**"
+      - "android-app/app/src/main/java/**"
+      - "android-app/app/src/main/AndroidManifest.xml"
       - "android-app/app/build.gradle.kts"
     branches:
       - "android/**"
