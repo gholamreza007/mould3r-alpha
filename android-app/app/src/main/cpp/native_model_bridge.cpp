@@ -168,12 +168,14 @@ Java_com_mould3r_android_NativeModelBridge_getLastMeshFaceIds(
     for (const auto& mesh : g_lastImportedModel->meshes) {
         const size_t triangleCount = mesh.indices.size() / 3;
         if (mesh.triangleFaceIds.size() == triangleCount) {
+            uint32_t maxFaceId = 0;
             for (const auto id : mesh.triangleFaceIds) {
                 const uint64_t mapped = static_cast<uint64_t>(faceOffset) + id;
                 if (mapped > static_cast<uint64_t>(std::numeric_limits<jint>::max())) return env->NewIntArray(0);
                 values.push_back(static_cast<jint>(mapped));
+                maxFaceId = std::max(maxFaceId, id);
             }
-            for (const auto id : mesh.triangleFaceIds) faceOffset = std::max(faceOffset, id + faceOffset);
+            faceOffset += maxFaceId;
         } else {
             for (size_t i = 0; i < triangleCount; ++i) values.push_back(static_cast<jint>(faceOffset + i + 1));
             faceOffset += static_cast<uint32_t>(triangleCount);
