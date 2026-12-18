@@ -15,6 +15,7 @@ public:
         // You can extend to normals/uvs later.
         std::vector<float> vertices;      // [px,py,pz] repeated
         std::vector<uint32_t> indices;    // triangle indices
+        std::vector<uint32_t> triangleFaceIds; // STEP face id for each triangle (empty for raw mesh formats)
 
         glm::vec3 aabbMin{ 0.0f };
         glm::vec3 aabbMax{ 0.0f };
