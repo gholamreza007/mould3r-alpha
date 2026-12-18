@@ -143,7 +143,9 @@ private fun Mould3rHome(
                     meshVertices = mesh.first
                     meshIndices = mesh.second
                     meshFaceIds = mesh.third
-                    selectedTriangleIndex = -1
+                    selectedTriangleIndex = intArrayOf()
+                    boundaryEdges = floatArrayOf()
+                    boundaryStatus = ""
                 }.onFailure { error ->
                     importStatus = error.message ?: "Could not read selected file"
                 }
@@ -186,8 +188,13 @@ private fun Mould3rHome(
                         } },
                         update = { view ->
                             viewport = view
-                            view.onTriangleSelected = { selectedTriangleIndex = it }
+                            view.onFacesSelected = {
+                                selectedTriangleIndex = it
+                                boundaryEdges = floatArrayOf()
+                                boundaryStatus = ""
+                            }
                             view.setMesh(meshVertices, meshIndices, meshFaceIds)
+                            view.setBoundaryEdges(boundaryEdges)
                         }
                     )
                 } else {
