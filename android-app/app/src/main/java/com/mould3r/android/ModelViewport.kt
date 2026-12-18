@@ -25,7 +25,7 @@ class ModelViewport(context: Context) : GLSurfaceView(context) {
     private var lastVertices: FloatArray? = null
     private var lastIndices: IntArray? = null
     private var lastFaceIds: IntArray? = null
-    var onTriangleSelected: ((Int) -> Unit)? = null
+    var onFacesSelected: ((IntArray) -> Unit)? = null
 
     init {
         setEGLContextClientVersion(3)
@@ -84,7 +84,7 @@ class ModelViewport(context: Context) : GLSurfaceView(context) {
                     val y = event.y
                     queueEvent {
                         val triangle = modelRenderer.pick(x, y, width, height)
-                        post { onTriangleSelected?.invoke(triangle) }
+                        post { onFacesSelected?.invoke(triangle) }
                     }
                     performClick()
                 }
@@ -122,7 +122,7 @@ private class MeshRenderer : GLSurfaceView.Renderer {
     private var normalHandle = 0
     private var mvpHandle = 0
     private var colorHandle = 0
-    private var selectedFaceId = -1
+    private val selectedFaceIds = linkedSetOf<Int>()
     private var rotationX = 20f
     private var rotationY = -35f
     private var zoomFactor = 1.0f
@@ -137,7 +137,7 @@ private class MeshRenderer : GLSurfaceView.Renderer {
         positions = vertices.copyOf()
         triangles = indices.copyOf()
         triangleFaceIds = if (faceIds.size == indices.size / 3) faceIds.copyOf() else IntArray(0)
-        selectedFaceId = -1
+        selectedFaceIds.clear()
         selectedIndexBuffer = null
         selectedIndexCount = 0
         val minX = (0 until vertices.size step 3).minOf { vertices[it] }
@@ -266,17 +266,24 @@ private class MeshRenderer : GLSurfaceView.Renderer {
                 hit = t
             }
         }
-        selectedFaceId = if (hit < 0) -1 else if (triangleFaceIds.size == indexCount / 3) triangleFaceIds[hit] else hit + 1
-        if (selectedFaceId >= 0) {
-            val selected = ArrayList<Int>()
+        val hitFaceId = if (hit < 0) -1 else if (triangleFaceIds.size == indexCount / 3) triangleFaceIds[hit] else hit + 1
+        if (hitFaceId < 0) {
+            selectedFaceIds.clear()
+        } else if (!selectedFaceIds.add(hitFaceId)) {
+            selectedFaceIds.remove(hitFaceId)
+        }
+        val selected = ArrayList<Int>()
+        if (selectedFaceIds.isNotEmpty()) {
             for (triangle in 0 until indexCount / 3) {
                 val faceId = if (triangleFaceIds.size == indexCount / 3) triangleFaceIds[triangle] else triangle + 1
-                if (faceId == selectedFaceId) {
+                if (faceId in selectedFaceIds) {
                     selected.add(triangles[triangle * 3])
                     selected.add(triangles[triangle * 3 + 1])
                     selected.add(triangles[triangle * 3 + 2])
                 }
             }
+        }
+        if (selected.isNotEmpty()) {
             val selectedArray = selected.toIntArray()
             selectedIndexBuffer = ByteBuffer.allocateDirect(selectedArray.size * 4)
                 .order(ByteOrder.nativeOrder()).asIntBuffer().apply { put(selectedArray); position(0) }
@@ -285,7 +292,7 @@ private class MeshRenderer : GLSurfaceView.Renderer {
             selectedIndexBuffer = null
             selectedIndexCount = 0
         }
-        return selectedFaceId
+        return selectedFaceIds.toIntArray()
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
