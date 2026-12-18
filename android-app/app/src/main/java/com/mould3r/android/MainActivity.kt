@@ -105,6 +105,7 @@ private fun Mould3rHome(
     var importSucceeded by remember { mutableStateOf(false) }
     var meshVertices by remember { mutableStateOf(floatArrayOf()) }
     var meshIndices by remember { mutableStateOf(intArrayOf()) }
+    var selectedTriangleIndex by remember { mutableStateOf(-1) }
     var importStatus by remember { mutableStateOf("No model loaded") }
     var isCopying by remember { mutableStateOf(false) }
     var viewport by remember { mutableStateOf<ModelViewport?>(null) }
@@ -117,6 +118,7 @@ private fun Mould3rHome(
             selectedName = displayName(uri)
             cachedPath = null
             importSucceeded = false
+            selectedTriangleIndex = -1
             importStatus = "Copying model into app storage…"
             isCopying = true
             cacheDocument(uri) { result ->
@@ -128,6 +130,7 @@ private fun Mould3rHome(
                     importSucceeded = nativeStatus.startsWith("Import successful")
                     meshVertices = mesh.first
                     meshIndices = mesh.second
+                    selectedTriangleIndex = -1
                 }.onFailure { error ->
                     importStatus = error.message ?: "Could not read selected file"
                 }
@@ -160,10 +163,12 @@ private fun Mould3rHome(
                         modifier = Modifier.fillMaxSize(),
                         factory = { context -> ModelViewport(context).also { view ->
                             viewport = view
+                            view.onTriangleSelected = { selectedTriangleIndex = it }
                             view.setMesh(meshVertices, meshIndices)
                         } },
                         update = { view ->
                             viewport = view
+                            view.onTriangleSelected = { selectedTriangleIndex = it }
                             view.setMesh(meshVertices, meshIndices)
                         }
                     )
@@ -194,7 +199,14 @@ private fun Mould3rHome(
             }
 
             if (importSucceeded && meshVertices.isNotEmpty()) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (selectedTriangleIndex >= 0) "Selected mesh triangle: " + (selectedTriangleIndex + 1)
+                        else "Tap a surface to select it",
+                        color = if (selectedTriangleIndex >= 0) MaterialTheme.colorScheme.secondary else Color(0xFF9AA6B5),
+                        fontSize = 12.sp
+                    )
                     Button(onClick = { viewport?.resetView() },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF263746))) {
                         Text("Reset view")
@@ -222,7 +234,7 @@ private fun Mould3rHome(
                 StatusRow("Geometry import", if (importSucceeded) "OpenCascade · import OK" else "Waiting for a valid import")
                 StatusRow("3D viewport and mould tools", "Porting phase")
             }
-            Text("STEP mesh import and touch 3D viewing are enabled. Mould-design tools are the next development stage.",
+            Text("Touch selection currently identifies a triangle in the imported display mesh; CAD face-level selection is a later step.",
                 color = Color(0xFF7F8B99), fontSize = 11.sp)
         }
     }
