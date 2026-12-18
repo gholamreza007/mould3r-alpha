@@ -388,7 +388,7 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
                     gp_Dir normal = properties.Normal();
                     if (face.Orientation() == TopAbs_REVERSED) normal.Reverse();
                     const double alignment = std::max(-1.0, std::min(1.0, normal.Dot(pull)));
-                    const double draft = std::asin(std::abs(alignment)) * 180.0 / M_PI;
+                    const double draft = std::asin(std::abs(alignment)) * 180.0 / 3.14159265358979323846;
                     ++sampledPoints;
                     faceSampled = true;
                     totalDraft += draft;
