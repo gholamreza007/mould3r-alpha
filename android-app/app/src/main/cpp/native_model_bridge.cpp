@@ -38,6 +38,10 @@
 #include <opencascade/BRepLProp_SLProps.hxx>
 #include <opencascade/Precision.hxx>
 #include <opencascade/TopAbs_Orientation.hxx>
+#include <opencascade/BRepClass_FaceClassifier.hxx>
+#include <opencascade/gp_Pnt2d.hxx>
+#include <opencascade/gp_Lin.hxx>
+#include <opencascade/IntCurvesFace_ShapeIntersector.hxx>
 #endif
 
 namespace {
@@ -352,9 +356,26 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
         return env->NewStringUTF("Invalid pull direction.");
     }
     try {
+        const TopoDS_Shape& shape = g_lastImportedModel->shape;
         gp_Dir pull(0.0, 0.0, 1.0);
         if (pullAxis == 0) pull = gp_Dir(1.0, 0.0, 0.0);
         else if (pullAxis == 1) pull = gp_Dir(0.0, 1.0, 0.0);
+
+        Bnd_Box bounds;
+        BRepBndLib::Add(shape, bounds);
+        if (bounds.IsVoid()) return env->NewStringUTF("Model bounds are empty.");
+        Standard_Real xmin, ymin, zmin, xmax, ymax, zmax;
+        bounds.Get(xmin, ymin, zmin, xmax, ymax, zmax);
+        const double diagonal = std::sqrt(
+            (xmax - xmin) * (xmax - xmin) +
+            (ymax - ymin) * (ymax - ymin) +
+            (zmax - zmin) * (zmax - zmin));
+        const double epsilon = std::max(Precision::Confusion() * 20.0, diagonal * 1.0e-7);
+        const double rayLength = std::max(diagonal * 2.5, epsilon * 100.0);
+
+        IntCurvesFace_ShapeIntersector rayTester;
+        rayTester.Load(shape, Precision::Confusion());
+
         int analysedFaces = 0;
         int sampledPoints = 0;
         int reverseFacingPoints = 0;
@@ -362,11 +383,15 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
         int pullFacingPoints = 0;
         int lowDraftPoints = 0;
         int nearZeroDraftPoints = 0;
+        int visiblePlusPoints = 0;
+        int visibleMinusPoints = 0;
+        int blockedBothPoints = 0;
+        int faceWithBlockedBoth = 0;
         double minimumDraft = 90.0;
         double maximumDraft = 0.0;
         double totalDraft = 0.0;
-        for (TopExp_Explorer it(g_lastImportedModel->shape, TopAbs_FACE);
-             it.More(); it.Next()) {
+
+        for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
             const TopoDS_Face face = TopoDS::Face(it.Current());
             BRepAdaptor_Surface surface(face, Standard_True);
             const double u0 = surface.FirstUParameter();
@@ -378,17 +403,27 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
                 std::abs(u1 - u0) > 1.0e6 || std::abs(v1 - v0) > 1.0e6 ||
                 std::abs(u1 - u0) < Precision::Confusion() ||
                 std::abs(v1 - v0) < Precision::Confusion()) continue;
+
             bool faceSampled = false;
+            bool faceHasBlockedBoth = false;
             for (int iu = 0; iu < 5; ++iu) {
                 for (int iv = 0; iv < 5; ++iv) {
                     const double u = u0 + (u1 - u0) * (0.1 + 0.2 * iu);
                     const double v = v0 + (v1 - v0) * (0.1 + 0.2 * iv);
+
+                    BRepClass_FaceClassifier classifier(face, gp_Pnt2d(u, v),
+                                                        Precision::Confusion());
+                    if (classifier.State() != TopAbs_IN && classifier.State() != TopAbs_ON) continue;
+
                     BRepLProp_SLProps properties(surface, u, v, 1, Precision::Confusion());
                     if (!properties.IsNormalDefined()) continue;
                     gp_Dir normal = properties.Normal();
                     if (face.Orientation() == TopAbs_REVERSED) normal.Reverse();
+
                     const double alignment = std::max(-1.0, std::min(1.0, normal.Dot(pull)));
-                    const double draft = std::asin(std::abs(alignment)) * 180.0 / 3.14159265358979323846;
+                    const double draft = std::asin(std::abs(alignment)) * 180.0 /
+                                         3.14159265358979323846;
+                    const gp_Pnt point = surface.Value(u, v);
                     ++sampledPoints;
                     faceSampled = true;
                     totalDraft += draft;
@@ -399,41 +434,78 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
                     else ++sideFacingPoints;
                     if (draft < 3.0) ++lowDraftPoints;
                     if (draft < 1.0) ++nearZeroDraftPoints;
+
+                    const gp_Pnt plusOrigin = point.Translated(gp_Vec(pull) * epsilon);
+                    const gp_Dir minusPull(-pull.X(), -pull.Y(), -pull.Z());
+                    const gp_Pnt minusOrigin = point.Translated(gp_Vec(minusPull) * epsilon);
+
+                    rayTester.Perform(gp_Lin(plusOrigin, pull), 0.0, rayLength);
+                    bool plusBlocked = false;
+                    if (rayTester.IsDone()) {
+                        for (Standard_Integer hit = 1; hit <= rayTester.NbPnt(); ++hit) {
+                            if (rayTester.WParameter(hit) > epsilon * 2.0) {
+                                plusBlocked = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    rayTester.Perform(gp_Lin(minusOrigin, minusPull), 0.0, rayLength);
+                    bool minusBlocked = false;
+                    if (rayTester.IsDone()) {
+                        for (Standard_Integer hit = 1; hit <= rayTester.NbPnt(); ++hit) {
+                            if (rayTester.WParameter(hit) > epsilon * 2.0) {
+                                minusBlocked = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!plusBlocked) ++visiblePlusPoints;
+                    if (!minusBlocked) ++visibleMinusPoints;
+                    if (plusBlocked && minusBlocked) {
+                        ++blockedBothPoints;
+                        faceHasBlockedBoth = true;
+                    }
                 }
             }
             if (faceSampled) ++analysedFaces;
+            if (faceHasBlockedBoth) ++faceWithBlockedBoth;
         }
+
         if (sampledPoints == 0) {
-            return env->NewStringUTF("No usable surface-normal samples were found.");
+            return env->NewStringUTF("No usable interior face samples were found.");
         }
         const double averageDraft = totalDraft / sampledPoints;
         const std::string message =
-            "Pull direction " + std::string(pullAxis == 0 ? "X" : pullAxis == 1 ? "Y" : "Z") +
-            " · faces sampled=" + std::to_string(analysedFaces) +
-            " · points=" + std::to_string(sampledPoints) +
-            " · reverse-facing points=" + std::to_string(reverseFacingPoints) +
-            " · side-facing points=" + std::to_string(sideFacingPoints) +
-            " · pull-facing points=" + std::to_string(pullFacingPoints) +
-            " · draft angle min/avg/max=" + std::to_string(minimumDraft) + "/" +
+            "Pull " + std::string(pullAxis == 0 ? "X" : pullAxis == 1 ? "Y" : "Z") +
+            " | faces=" + std::to_string(analysedFaces) +
+            " | samples=" + std::to_string(sampledPoints) +
+            " | +pull visible=" + std::to_string(visiblePlusPoints) +
+            " | -pull visible=" + std::to_string(visibleMinusPoints) +
+            " | blocked both=" + std::to_string(blockedBothPoints) +
+            " | faces with blocked samples=" + std::to_string(faceWithBlockedBoth) +
+            " | reverse/side/pull normals=" + std::to_string(reverseFacingPoints) + "/" +
+            std::to_string(sideFacingPoints) + "/" + std::to_string(pullFacingPoints) +
+            " | draft min/avg/max=" + std::to_string(minimumDraft) + "/" +
             std::to_string(averageDraft) + "/" + std::to_string(maximumDraft) + " deg" +
-            " · points below 3 deg=" + std::to_string(lowDraftPoints) +
-            " · below 1 deg=" + std::to_string(nearZeroDraftPoints) +
-            ". Screening only: sampled normals do not prove line-of-draw visibility or collisions.";
+            " | below 3/1 deg=" + std::to_string(lowDraftPoints) + "/" +
+            std::to_string(nearZeroDraftPoints) +
+            ". Screening: ray occlusion is a side-action candidate, not a complete mouldability proof.";
         return env->NewStringUTF(message.c_str());
     } catch (const Standard_Failure& error) {
         const char* detail = error.GetMessageString();
-        const std::string message = std::string("Undercut scan failed: ") +
-            (detail ? detail : "unknown OpenCascade error");
+        const std::string message = std::string("OpenCascade undercut analysis failed: ") +
+            (detail ? detail : "unknown OCCT error");
         return env->NewStringUTF(message.c_str());
     } catch (const std::exception& error) {
-        const std::string message = std::string("Undercut scan failed: ") + error.what();
+        const std::string message = std::string("Undercut analysis failed: ") + error.what();
         return env->NewStringUTF(message.c_str());
     }
 #else
     return env->NewStringUTF("This APK was built without OpenCascade BREP support.");
 #endif
 }
-
 extern "C" JNIEXPORT jint JNICALL
 Java_com_mould3r_android_NativeModelBridge_getSplitSolidCount(JNIEnv*, jobject) {
 #ifdef MOULD3R_WITH_OCCT
