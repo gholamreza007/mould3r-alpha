@@ -49,6 +49,10 @@ class ModelViewport(context: Context) : GLSurfaceView(context) {
         queueEvent { modelRenderer.setBoundaryEdges(edges) }
     }
 
+    fun setPartingPlane(axis: Int, offset: Float) {
+        queueEvent { modelRenderer.setPartingPlane(axis, offset) }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -120,6 +124,8 @@ private class MeshRenderer : GLSurfaceView.Renderer {
     private var indexBuffer: IntBuffer? = null
     private var boundaryBuffer: FloatBuffer? = null
     private var boundaryVertexCount = 0
+    private var partingPlaneBuffer: FloatBuffer? = null
+    private var partingPlaneVertexCount = 0
     private var modelCenterX = 0f
     private var modelCenterY = 0f
     private var modelCenterZ = 0f
@@ -159,8 +165,12 @@ private class MeshRenderer : GLSurfaceView.Renderer {
         val cx = (minX + maxX) * 0.5f
         val cy = (minY + maxY) * 0.5f
         val cz = (minZ + maxZ) * 0.5f
+        modelCenterX = cx
+        modelCenterY = cy
+        modelCenterZ = cz
         val extent = max(max(maxX - minX, maxY - minY), maxZ - minZ).coerceAtLeast(0.0001f)
         val scale = 2f / extent
+        modelScale = scale
 
         val normals = FloatArray(vertices.size)
         for (i in indices.indices step 3) {
@@ -227,6 +237,35 @@ private class MeshRenderer : GLSurfaceView.Renderer {
         boundaryBuffer = ByteBuffer.allocateDirect(packed.size * 4).order(ByteOrder.nativeOrder())
             .asFloatBuffer().apply { put(packed); position(0) }
         boundaryVertexCount = edges.size / 3
+    }
+
+    fun setPartingPlane(axis: Int, offset: Float) {
+        val a = axis.coerceIn(0, 2)
+        val d = offset.coerceIn(-1f, 1f)
+        val lo = -1.08f
+        val hi = 1.08f
+        val corners = when (a) {
+            0 -> floatArrayOf(d, lo, lo, d, hi, lo, d, hi, hi, d, lo, hi)
+            1 -> floatArrayOf(lo, d, lo, hi, d, lo, hi, d, hi, lo, d, hi)
+            else -> floatArrayOf(lo, lo, d, hi, lo, d, hi, hi, d, lo, hi, d)
+        }
+        val packed = FloatArray(4 * 2 * 6)
+        for (i in 0 until 4) {
+            val j = ((i + 1) % 4)
+            for (endpoint in 0..1) {
+                val source = if (endpoint == 0) i * 3 else j * 3
+                val out = (i * 2 + endpoint) * 6
+                packed[out] = corners[source]
+                packed[out + 1] = corners[source + 1]
+                packed[out + 2] = corners[source + 2]
+                packed[out + 3] = 0f
+                packed[out + 4] = 0f
+                packed[out + 5] = 1f
+            }
+        }
+        partingPlaneBuffer = ByteBuffer.allocateDirect(packed.size * 4)
+            .order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(packed); position(0) }
+        partingPlaneVertexCount = 8
     }
 
     fun rotate(dx: Float, dy: Float) {
@@ -399,6 +438,18 @@ private class MeshRenderer : GLSurfaceView.Renderer {
             GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
         }
         val boundary = boundaryBuffer
+        val plane = partingPlaneBuffer
+        if (plane != null && partingPlaneVertexCount > 0) {
+            GLES20.glUniform3f(colorHandle, 0.72f, 0.45f, 1f)
+            GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+            GLES20.glLineWidth(4f)
+            plane.position(0)
+            GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 24, plane)
+            plane.position(3)
+            GLES20.glVertexAttribPointer(normalHandle, 3, GLES20.GL_FLOAT, false, 24, plane)
+            GLES20.glDrawArrays(GLES20.GL_LINES, 0, partingPlaneVertexCount)
+            GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        }
         if (boundary != null && boundaryVertexCount > 0) {
             GLES20.glUniform3f(colorHandle, 0.25f, 1f, 0.55f)
             GLES20.glDisable(GLES20.GL_DEPTH_TEST)
