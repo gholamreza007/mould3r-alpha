@@ -233,6 +233,7 @@ private fun Mould3rHome(
                             }
                             view.setMesh(meshVertices, meshIndices, meshFaceIds)
                             view.setBoundaryEdges(boundaryEdges)
+                            view.setUndercutCandidatePoints(undercutCandidatePoints)
                             view.setPartingPlane(partingPlaneAxis, partingPlaneOffset)
                         } },
                         update = { view ->
@@ -244,6 +245,7 @@ private fun Mould3rHome(
                             }
                             view.setMesh(meshVertices, meshIndices, meshFaceIds)
                             view.setBoundaryEdges(boundaryEdges)
+                            view.setUndercutCandidatePoints(undercutCandidatePoints)
                             view.setPartingPlane(partingPlaneAxis, partingPlaneOffset)
                         }
                     )
