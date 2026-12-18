@@ -110,6 +110,8 @@ private class MeshRenderer : GLSurfaceView.Renderer {
     @Volatile private var triangles = IntArray(0)
     private var vertexBuffer: FloatBuffer? = null
     private var indexBuffer: IntBuffer? = null
+    private var selectedIndexBuffer: IntBuffer? = null
+    private var selectedIndexCount = 0
     private var indexCount = 0
     private var program = 0
     private var positionHandle = 0
@@ -132,6 +134,8 @@ private class MeshRenderer : GLSurfaceView.Renderer {
         triangles = indices.copyOf()
         triangleFaceIds = if (faceIds.size == indices.size / 3) faceIds.copyOf() else IntArray(0)
         selectedFaceId = -1
+        selectedIndexBuffer = null
+        selectedIndexCount = 0
         val minX = (0 until vertices.size step 3).minOf { vertices[it] }
         val maxX = (0 until vertices.size step 3).maxOf { vertices[it] }
         val minY = (1 until vertices.size step 3).minOf { vertices[it] }
@@ -259,6 +263,24 @@ private class MeshRenderer : GLSurfaceView.Renderer {
             }
         }
         selectedFaceId = if (hit < 0) -1 else if (triangleFaceIds.size == indexCount / 3) triangleFaceIds[hit] else hit + 1
+        if (selectedFaceId >= 0) {
+            val selected = ArrayList<Int>()
+            for (triangle in 0 until indexCount / 3) {
+                val faceId = if (triangleFaceIds.size == indexCount / 3) triangleFaceIds[triangle] else triangle + 1
+                if (faceId == selectedFaceId) {
+                    selected.add(triangles[triangle * 3])
+                    selected.add(triangles[triangle * 3 + 1])
+                    selected.add(triangles[triangle * 3 + 2])
+                }
+            }
+            val selectedArray = selected.toIntArray()
+            selectedIndexBuffer = ByteBuffer.allocateDirect(selectedArray.size * 4)
+                .order(ByteOrder.nativeOrder()).asIntBuffer().apply { put(selectedArray); position(0) }
+            selectedIndexCount = selectedArray.size
+        } else {
+            selectedIndexBuffer = null
+            selectedIndexCount = 0
+        }
         return selectedFaceId
     }
 
@@ -324,16 +346,14 @@ private class MeshRenderer : GLSurfaceView.Renderer {
         GLES20.glVertexAttribPointer(normalHandle, 3, GLES20.GL_FLOAT, false, 24, vb)
         ib.position(0)
         GLES20.glDrawElements(GLES20.GL_TRIANGLES, indexCount, GLES20.GL_UNSIGNED_INT, ib)
-        if (selectedFaceId >= 0) {
+        val selected = selectedIndexBuffer
+        if (selected != null && selectedIndexCount > 0) {
             GLES20.glUniform3f(colorHandle, 1f, 0.55f, 0.12f)
-            GLES20.glLineWidth(3f)
-            for (triangle in 0 until indexCount / 3) {
-                val faceId = if (triangleFaceIds.size == indexCount / 3) triangleFaceIds[triangle] else triangle + 1
-                if (faceId == selectedFaceId) {
-                    ib.position(triangle * 3)
-                    GLES20.glDrawElements(GLES20.GL_LINE_LOOP, 3, GLES20.GL_UNSIGNED_INT, ib)
-                }
-            }
+            GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
+            GLES20.glPolygonOffset(-1f, -1f)
+            selected.position(0)
+            GLES20.glDrawElements(GLES20.GL_TRIANGLES, selectedIndexCount, GLES20.GL_UNSIGNED_INT, selected)
+            GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
         }
         GLES20.glDisableVertexAttribArray(positionHandle)
         GLES20.glDisableVertexAttribArray(normalHandle)
