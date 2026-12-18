@@ -12,6 +12,11 @@
 #ifdef MOULD3R_WITH_OCCT
 #include "geometry/FileImporter.h"
 #include <opencascade/Standard_Failure.hxx>
+#include <opencascade/BRepAdaptor_Curve.hxx>
+#include <opencascade/TopoDS_Face.hxx>
+#include <opencascade/TopoDS_Edge.hxx>
+#include <opencascade/TopExp_Explorer.hxx>
+#include <opencascade/TopTools_IndexedMapOfShape.hxx>
 #endif
 
 namespace {
@@ -186,5 +191,91 @@ Java_com_mould3r_android_NativeModelBridge_getLastMeshFaceIds(
     return result;
 #else
     return env->NewIntArray(0);
+#endif
+}
+
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_mould3r_android_NativeModelBridge_getSelectedFaceBoundaryEdges(
+    JNIEnv* env, jobject /* thiz */, jintArray selectedFaceIds) {
+#ifdef MOULD3R_WITH_OCCT
+    if (selectedFaceIds == nullptr) return env->NewFloatArray(0);
+    const jsize selectedCount = env->GetArrayLength(selectedFaceIds);
+    if (selectedCount <= 0) return env->NewFloatArray(0);
+
+    std::vector<jint> requested(static_cast<size_t>(selectedCount));
+    env->GetIntArrayRegion(selectedFaceIds, 0, selectedCount, requested.data());
+    if (env->ExceptionCheck()) return env->NewFloatArray(0);
+
+    std::lock_guard<std::mutex> lock(g_modelMutex);
+    if (!g_lastImportedModel || !g_lastImportedModel->hasShape ||
+        g_lastImportedModel->meshes.empty()) return env->NewFloatArray(0);
+
+    const auto& mesh = g_lastImportedModel->meshes.front();
+    if (mesh.triangleFaceIds.empty()) return env->NewFloatArray(0);
+
+    std::vector<bool> selected;
+    uint32_t maxFaceId = 0;
+    for (const auto id : mesh.triangleFaceIds) maxFaceId = std::max(maxFaceId, id);
+    selected.resize(static_cast<size_t>(maxFaceId) + 1, false);
+    for (const auto id : requested) {
+        if (id > 0 && static_cast<size_t>(id) < selected.size()) selected[static_cast<size_t>(id)] = true;
+    }
+
+    TopTools_IndexedMapOfShape edgeMap;
+    std::vector<int> selectedEdgeUse;
+    uint32_t faceId = 0;
+    for (TopExp_Explorer faceIt(g_lastImportedModel->shape, TopAbs_FACE);
+         faceIt.More(); faceIt.Next()) {
+        ++faceId;
+        if (static_cast<size_t>(faceId) >= selected.size() || !selected[faceId]) continue;
+        const TopoDS_Face face = TopoDS::Face(faceIt.Current());
+        for (TopExp_Explorer edgeIt(face, TopAbs_EDGE); edgeIt.More(); edgeIt.Next()) {
+            const TopoDS_Edge edge = TopoDS::Edge(edgeIt.Current());
+            const Standard_Integer index = edgeMap.Add(edge);
+            if (index > static_cast<Standard_Integer>(selectedEdgeUse.size())) {
+                selectedEdgeUse.push_back(1);
+            } else {
+                ++selectedEdgeUse[static_cast<size_t>(index - 1)];
+            }
+        }
+    }
+
+    std::vector<jfloat> lines;
+    for (Standard_Integer i = 1; i <= edgeMap.Extent(); ++i) {
+        if (selectedEdgeUse[static_cast<size_t>(i - 1)] != 1) continue;
+        const TopoDS_Edge edge = TopoDS::Edge(edgeMap(i));
+        try {
+            BRepAdaptor_Curve curve(edge);
+            const double first = curve.FirstParameter();
+            const double last = curve.LastParameter();
+            if (!std::isfinite(first) || !std::isfinite(last) || !(last > first)) continue;
+            constexpr int segments = 16;
+            gp_Pnt previous = curve.Value(first);
+            for (int step = 1; step <= segments; ++step) {
+                const double parameter = first + (last - first) *
+                    (static_cast<double>(step) / static_cast<double>(segments));
+                const gp_Pnt current = curve.Value(parameter);
+                lines.push_back(static_cast<jfloat>(previous.X()));
+                lines.push_back(static_cast<jfloat>(previous.Y()));
+                lines.push_back(static_cast<jfloat>(previous.Z()));
+                lines.push_back(static_cast<jfloat>(current.X()));
+                lines.push_back(static_cast<jfloat>(current.Y()));
+                lines.push_back(static_cast<jfloat>(current.Z()));
+                previous = current;
+            }
+        } catch (const Standard_Failure&) {
+            continue;
+        }
+    }
+
+    if (lines.size() > static_cast<size_t>(std::numeric_limits<jsize>::max()))
+        return env->NewFloatArray(0);
+    jfloatArray result = env->NewFloatArray(static_cast<jsize>(lines.size()));
+    if (result && !lines.empty())
+        env->SetFloatArrayRegion(result, 0, static_cast<jsize>(lines.size()), lines.data());
+    return result;
+#else
+    return env->NewFloatArray(0);
 #endif
 }
