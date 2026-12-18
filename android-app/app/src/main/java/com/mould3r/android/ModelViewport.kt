@@ -21,7 +21,7 @@ class ModelViewport(context: Context) : GLSurfaceView(context) {
     private var previousDistance = 0f
 
     init {
-        setEGLContextClientVersion(2)
+        setEGLContextClientVersion(3)
         setRenderer(modelRenderer)
         renderMode = RENDERMODE_CONTINUOUSLY
     }
