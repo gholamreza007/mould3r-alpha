@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
                         ioExecutor.execute {
                             val result = runCatching { NativeModelBridge.analyzeUndercuts(axis) }
                                 .getOrElse { error -> "Undercut scan error: " + (error.message ?: "unknown error") }
-                            val points = if (result.startsWith("Undercut scan")) runCatching {
+                            val points = if (result.startsWith("Pull ")) runCatching {
                                 NativeModelBridge.getUndercutCandidatePoints()
                             }.getOrDefault(floatArrayOf()) else floatArrayOf()
                             runOnUiThread { done(result, points) }
@@ -329,8 +329,10 @@ private fun Mould3rHome(
                             onClick = {
                                 isAnalysingUndercuts = true
                                 undercutStatus = "Scanning STEP face normals…"
-                                analyzeUndercuts(pullDirectionAxis) { result ->
+                                analyzeUndercuts(pullDirectionAxis) { result, points ->
                                     undercutStatus = result
+                                    undercutCandidatePoints = points
+                                    viewport?.setUndercutCandidatePoints(points)
                                     isAnalysingUndercuts = false
                                 }
                             },
