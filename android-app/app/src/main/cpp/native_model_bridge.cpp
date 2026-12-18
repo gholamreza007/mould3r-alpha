@@ -41,6 +41,7 @@
 #include <opencascade/BRepClass_FaceClassifier.hxx>
 #include <opencascade/gp_Pnt2d.hxx>
 #include <opencascade/gp_Lin.hxx>
+#include <opencascade/gp_Vec.hxx>
 #include <opencascade/IntCurvesFace_ShapeIntersector.hxx>
 #endif
 
