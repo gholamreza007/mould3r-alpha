@@ -413,11 +413,17 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
 
             bool faceSampled = false;
             int faceBlockedBothCount = 0;
+            int faceValidSampleCount = 0;
             bool faceHasBlockedBoth = false;
-            for (int iu = 0; iu < 5; ++iu) {
-                for (int iv = 0; iv < 5; ++iv) {
-                    const double u = u0 + (u1 - u0) * (0.1 + 0.2 * iu);
-                    const double v = v0 + (v1 - v0) * (0.1 + 0.2 * iv);
+            constexpr int sampleGrid = 7;
+            for (int iu = 0; iu < sampleGrid; ++iu) {
+                for (int iv = 0; iv < sampleGrid; ++iv) {
+                    const double fu = 0.08 + 0.84 * static_cast<double>(iu) /
+                        static_cast<double>(sampleGrid - 1);
+                    const double fv = 0.08 + 0.84 * static_cast<double>(iv) /
+                        static_cast<double>(sampleGrid - 1);
+                    const double u = u0 + (u1 - u0) * fu;
+                    const double v = v0 + (v1 - v0) * fv;
 
                     BRepClass_FaceClassifier classifier(face, gp_Pnt2d(u, v),
                                                         Precision::Confusion());
@@ -433,6 +439,7 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
                                          3.14159265358979323846;
                     const gp_Pnt point = surface.Value(u, v);
                     ++sampledPoints;
+                    ++faceValidSampleCount;
                     faceSampled = true;
                     totalDraft += draft;
                     minimumDraft = std::min(minimumDraft, draft);
@@ -483,7 +490,10 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
             }
             if (faceSampled) ++analysedFaces;
             if (faceHasBlockedBoth) ++faceWithBlockedBoth;
-            if (faceBlockedBothCount >= 2) candidateFaceIds.push_back(static_cast<jint>(currentFaceId));
+            const int candidateThreshold = std::max(2,
+                static_cast<int>(std::ceil(static_cast<double>(faceValidSampleCount) * 0.20)));
+            if (faceBlockedBothCount >= candidateThreshold)
+                candidateFaceIds.push_back(static_cast<jint>(currentFaceId));
         }
 
         if (sampledPoints == 0) {
@@ -506,6 +516,7 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
             std::to_string(averageDraft) + "/" + std::to_string(maximumDraft) + " deg" +
             " | below 3/1 deg=" + std::to_string(lowDraftPoints) + "/" +
             std::to_string(nearZeroDraftPoints) +
+            " | grid=7x7, face candidate threshold>=20% blocked samples" +
             ". Screening: ray occlusion is a side-action candidate, not a complete mouldability proof.";
         return env->NewStringUTF(message.c_str());
     } catch (const Standard_Failure& error) {
