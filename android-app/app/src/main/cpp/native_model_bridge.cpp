@@ -143,6 +143,8 @@ Java_com_mould3r_android_NativeModelBridge_inspectLocalFile(
             std::lock_guard<std::mutex> lock(g_modelMutex);
             g_lastImportedModel = std::make_unique<FileImporter::ImportResult>(std::move(imported));
             g_splitSolids.clear();
+            g_undercutCandidatePoints.clear();
+            g_undercutCandidateFaceIds.clear();
         }
         return env->NewStringUTF(message.c_str());
 #else
@@ -351,6 +353,8 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
     JNIEnv* env, jobject /* thiz */, jint pullAxis) {
 #ifdef MOULD3R_WITH_OCCT
     std::lock_guard<std::mutex> lock(g_modelMutex);
+    g_undercutCandidatePoints.clear();
+    g_undercutCandidateFaceIds.clear();
     if (!g_lastImportedModel || !g_lastImportedModel->hasShape ||
         g_lastImportedModel->shape.IsNull()) {
         return env->NewStringUTF("Load a STEP model before analysing undercuts.");
@@ -415,6 +419,7 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
             int faceBlockedBothCount = 0;
             int faceValidSampleCount = 0;
             bool faceHasBlockedBoth = false;
+            std::vector<float> faceCandidatePoints;
             constexpr int sampleGrid = 7;
             for (int iu = 0; iu < sampleGrid; ++iu) {
                 for (int iv = 0; iv < sampleGrid; ++iv) {
@@ -482,9 +487,9 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
                         ++blockedBothPoints;
                         faceHasBlockedBoth = true;
                         ++faceBlockedBothCount;
-                        candidatePoints.push_back(static_cast<float>(point.X()));
-                        candidatePoints.push_back(static_cast<float>(point.Y()));
-                        candidatePoints.push_back(static_cast<float>(point.Z()));
+                        faceCandidatePoints.push_back(static_cast<float>(point.X()));
+                        faceCandidatePoints.push_back(static_cast<float>(point.Y()));
+                        faceCandidatePoints.push_back(static_cast<float>(point.Z()));
                     }
                 }
             }
@@ -492,8 +497,12 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
             if (faceHasBlockedBoth) ++faceWithBlockedBoth;
             const int candidateThreshold = std::max(2,
                 static_cast<int>(std::ceil(static_cast<double>(faceValidSampleCount) * 0.20)));
-            if (faceBlockedBothCount >= candidateThreshold)
+            if (faceBlockedBothCount >= candidateThreshold) {
                 candidateFaceIds.push_back(static_cast<jint>(currentFaceId));
+                candidatePoints.insert(candidatePoints.end(),
+                                        faceCandidatePoints.begin(),
+                                        faceCandidatePoints.end());
+            }
         }
 
         if (sampledPoints == 0) {
