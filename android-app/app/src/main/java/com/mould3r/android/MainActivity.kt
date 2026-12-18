@@ -55,7 +55,15 @@ class MainActivity : ComponentActivity() {
                     displayName = { uri -> queryDisplayName(uri) },
                     cacheDocument = { uri, done ->
                         ioExecutor.execute {
-                            val result = runCatching { ModelDocumentCache.copyToCache(this, uri) }
+                            val result = runCatching {
+                                val model = ModelDocumentCache.copyToCache(this, uri)
+                                val status = runCatching {
+                                    NativeModelBridge.inspectLocalFile(model.file.absolutePath)
+                                }.getOrElse { error ->
+                                    "Native bridge unavailable: ${error.message ?: "load failed"}"
+                                }
+                                model to status
+                            }
                             runOnUiThread { done(result) }
                         }
                     }
@@ -85,7 +93,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Mould3rHome(
     displayName: (Uri) -> String,
-    cacheDocument: (Uri, (Result<ModelDocumentCache.CachedModel>) -> Unit) -> Unit
+    cacheDocument: (Uri, (Result<Pair<ModelDocumentCache.CachedModel, String>>) -> Unit) -> Unit
 ) {
     var selectedModel by remember { mutableStateOf<Uri?>(null) }
     var selectedName by remember { mutableStateOf<String?>(null) }
@@ -104,13 +112,10 @@ private fun Mould3rHome(
             isCopying = true
             cacheDocument(uri) { result ->
                 result.onSuccess { model ->
-                    cachedPath = model.file.absolutePath
-                    selectedName = model.displayName
-                    importStatus = runCatching {
-                        NativeModelBridge.inspectLocalFile(model.file.absolutePath)
-                    }.getOrElse { error ->
-                        "Native bridge unavailable: ${error.message ?: "load failed"}"
-                    }
+                    val (cachedModel, nativeStatus) = model
+                    cachedPath = cachedModel.file.absolutePath
+                    selectedName = cachedModel.displayName
+                    importStatus = nativeStatus
                 }.onFailure { error ->
                     importStatus = error.message ?: "Could not read selected file"
                 }
