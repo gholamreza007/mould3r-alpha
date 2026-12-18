@@ -258,7 +258,7 @@ private class MeshRenderer : GLSurfaceView.Renderer {
                 hit = t
             }
         }
-        selectedFaceId = if (hit >= 0 && triangleFaceIds.size == indexCount / 3) triangleFaceIds[hit] else hit + 1
+        selectedFaceId = if (hit < 0) -1 else if (triangleFaceIds.size == indexCount / 3) triangleFaceIds[hit] else hit + 1
         return selectedFaceId
     }
 
