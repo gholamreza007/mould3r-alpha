@@ -30,6 +30,10 @@ class ModelViewport(context: Context) : GLSurfaceView(context) {
         queueEvent { modelRenderer.setMesh(vertices, indices) }
     }
 
+    fun resetView() {
+        queueEvent { modelRenderer.resetView() }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -164,6 +168,12 @@ private class MeshRenderer : GLSurfaceView.Renderer {
 
     fun zoom(factor: Float) {
         zoomFactor = (zoomFactor * factor).coerceIn(0.25f, 8f)
+    }
+
+    fun resetView() {
+        rotationX = 20f
+        rotationY = -35f
+        zoomFactor = 1.0f
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
