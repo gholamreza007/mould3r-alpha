@@ -1,6 +1,7 @@
 #include <jni.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <filesystem>
 #include <memory>
