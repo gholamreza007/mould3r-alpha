@@ -189,7 +189,6 @@ private fun Mould3rHome(
                             view.setMesh(meshVertices, meshIndices, meshFaceIds)
                             view.setBoundaryEdges(boundaryEdges)
                             view.setPartingPlane(partingPlaneAxis, partingPlaneOffset)
-                            view.setPartingPlane(partingPlaneAxis, partingPlaneOffset)
                         } },
                         update = { view ->
                             viewport = view
@@ -200,6 +199,7 @@ private fun Mould3rHome(
                             }
                             view.setMesh(meshVertices, meshIndices, meshFaceIds)
                             view.setBoundaryEdges(boundaryEdges)
+                            view.setPartingPlane(partingPlaneAxis, partingPlaneOffset)
                         }
                     )
                 } else {
