@@ -30,6 +30,10 @@
 #include <opencascade/gp_Pln.hxx>
 #include <opencascade/gp_Dir.hxx>
 #include <opencascade/gp_Pnt.hxx>
+#include <opencascade/BRepMesh_IncrementalMesh.hxx>
+#include <opencascade/BRep_Tool.hxx>
+#include <opencascade/Poly_Triangulation.hxx>
+#include <opencascade/TopLoc_Location.hxx>
 #endif
 
 namespace {
@@ -51,6 +55,36 @@ std::string lower(std::string value) {
 #ifdef MOULD3R_WITH_OCCT
 std::mutex g_modelMutex;
 std::unique_ptr<FileImporter::ImportResult> g_lastImportedModel;
+std::vector<TopoDS_Shape> g_splitSolids;
+
+bool triangulateShape(const TopoDS_Shape& shape, std::vector<float>& vertices, std::vector<uint32_t>& indices) {
+    BRepMesh_IncrementalMesh mesher(shape, 0.1, Standard_False, 0.5, Standard_True);
+    mesher.Perform();
+    if (!mesher.IsDone()) return false;
+    for (TopExp_Explorer faceIt(shape, TopAbs_FACE); faceIt.More(); faceIt.Next()) {
+        const TopoDS_Face face = TopoDS::Face(faceIt.Current());
+        TopLoc_Location location;
+        Handle(Poly_Triangulation) triangulation = BRep_Tool::Triangulation(face, location);
+        if (triangulation.IsNull()) continue;
+        const uint32_t base = static_cast<uint32_t>(vertices.size() / 3);
+        const gp_Trsf transform = location.Transformation();
+        for (Standard_Integer node = 1; node <= triangulation->NbNodes(); ++node) {
+            gp_Pnt point = triangulation->Node(node).Transformed(transform);
+            vertices.push_back(static_cast<float>(point.X()));
+            vertices.push_back(static_cast<float>(point.Y()));
+            vertices.push_back(static_cast<float>(point.Z()));
+        }
+        for (Standard_Integer tri = 1; tri <= triangulation->NbTriangles(); ++tri) {
+            Standard_Integer a, b, d;
+            triangulation->Triangle(tri).Get(a, b, d);
+            if (face.Orientation() == TopAbs_REVERSED) std::swap(b, d);
+            indices.push_back(base + static_cast<uint32_t>(a - 1));
+            indices.push_back(base + static_cast<uint32_t>(b - 1));
+            indices.push_back(base + static_cast<uint32_t>(d - 1));
+        }
+    }
+    return !vertices.empty() && !indices.empty();
+}
 #endif
 }
 
@@ -261,23 +295,25 @@ Java_com_mould3r_android_NativeModelBridge_splitModelByPlane(
         splitter.Build();
         if (!splitter.IsDone()) return env->NewStringUTF("OpenCascade could not complete the BREP split.");
         const TopoDS_Shape result = splitter.Shape();
-        int solidCount = 0;
+        std::vector<TopoDS_Shape> solids;
         std::vector<double> volumes;
         for (TopExp_Explorer it(result, TopAbs_SOLID); it.More(); it.Next()) {
             GProp_GProps properties;
             BRepGProp::VolumeProperties(it.Current(), properties);
             const double volume = std::abs(properties.Mass());
             if (std::isfinite(volume) && volume > 1.0e-9) {
-                ++solidCount;
+                solids.push_back(it.Current());
                 volumes.push_back(volume);
             }
         }
-        if (solidCount < 2) {
+        if (solids.size() < 2) {
+            g_splitSolids.clear();
             return env->NewStringUTF("Plane did not divide the model into two solids. Move the plane or choose another axis.");
         }
+        g_splitSolids = std::move(solids);
         double totalVolume = 0.0;
         for (double volume : volumes) totalVolume += volume;
-        std::string message = "BREP split successful · solids=" + std::to_string(solidCount) +
+        std::string message = "BREP split successful · solids=" + std::to_string(volumes.size()) +
             " · total volume=" + std::to_string(totalVolume);
         for (size_t i = 0; i < volumes.size(); ++i) {
             message += " · part " + std::to_string(i + 1) + "=" + std::to_string(volumes[i]);
@@ -294,6 +330,52 @@ Java_com_mould3r_android_NativeModelBridge_splitModelByPlane(
     }
 #else
     return env->NewStringUTF("This APK was built without OpenCascade BREP support.");
+#endif
+}
+
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_mould3r_android_NativeModelBridge_getSplitSolidCount(JNIEnv*, jobject) {
+#ifdef MOULD3R_WITH_OCCT
+    std::lock_guard<std::mutex> lock(g_modelMutex);
+    return static_cast<jint>(g_splitSolids.size());
+#else
+    return 0;
+#endif
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_mould3r_android_NativeModelBridge_getSplitSolidVertices(JNIEnv* env, jobject, jint partIndex) {
+#ifdef MOULD3R_WITH_OCCT
+    std::lock_guard<std::mutex> lock(g_modelMutex);
+    if (partIndex < 0 || static_cast<size_t>(partIndex) >= g_splitSolids.size()) return env->NewFloatArray(0);
+    std::vector<float> vertices;
+    std::vector<uint32_t> indices;
+    if (!triangulateShape(g_splitSolids[static_cast<size_t>(partIndex)], vertices, indices) ||
+        vertices.size() > static_cast<size_t>(std::numeric_limits<jsize>::max())) return env->NewFloatArray(0);
+    jfloatArray result = env->NewFloatArray(static_cast<jsize>(vertices.size()));
+    if (result && !vertices.empty()) env->SetFloatArrayRegion(result, 0, static_cast<jsize>(vertices.size()), vertices.data());
+    return result;
+#else
+    return env->NewFloatArray(0);
+#endif
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_mould3r_android_NativeModelBridge_getSplitSolidIndices(JNIEnv* env, jobject, jint partIndex) {
+#ifdef MOULD3R_WITH_OCCT
+    std::lock_guard<std::mutex> lock(g_modelMutex);
+    if (partIndex < 0 || static_cast<size_t>(partIndex) >= g_splitSolids.size()) return env->NewIntArray(0);
+    std::vector<float> vertices;
+    std::vector<uint32_t> indices;
+    if (!triangulateShape(g_splitSolids[static_cast<size_t>(partIndex)], vertices, indices) ||
+        indices.size() > static_cast<size_t>(std::numeric_limits<jsize>::max())) return env->NewIntArray(0);
+    std::vector<jint> values(indices.begin(), indices.end());
+    jintArray result = env->NewIntArray(static_cast<jsize>(values.size()));
+    if (result && !values.empty()) env->SetIntArrayRegion(result, 0, static_cast<jsize>(values.size()), values.data());
+    return result;
+#else
+    return env->NewIntArray(0);
 #endif
 }
 
