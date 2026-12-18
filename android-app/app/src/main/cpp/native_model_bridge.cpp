@@ -355,10 +355,16 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
         gp_Dir pull(0.0, 0.0, 1.0);
         if (pullAxis == 0) pull = gp_Dir(1.0, 0.0, 0.0);
         else if (pullAxis == 1) pull = gp_Dir(0.0, 1.0, 0.0);
-        int analysed = 0;
-        int reverseFacing = 0;
-        int sideFacing = 0;
-        int pullFacing = 0;
+        int analysedFaces = 0;
+        int sampledPoints = 0;
+        int reverseFacingPoints = 0;
+        int sideFacingPoints = 0;
+        int pullFacingPoints = 0;
+        int lowDraftPoints = 0;
+        int nearZeroDraftPoints = 0;
+        double minimumDraft = 90.0;
+        double maximumDraft = 0.0;
+        double totalDraft = 0.0;
         for (TopExp_Explorer it(g_lastImportedModel->shape, TopAbs_FACE);
              it.More(); it.Next()) {
             const TopoDS_Face face = TopoDS::Face(it.Current());
@@ -369,26 +375,50 @@ Java_com_mould3r_android_NativeModelBridge_analyzeUndercuts(
             const double v1 = surface.LastVParameter();
             if (!std::isfinite(u0) || !std::isfinite(u1) ||
                 !std::isfinite(v0) || !std::isfinite(v1) ||
-                std::abs(u1 - u0) > 1.0e6 || std::abs(v1 - v0) > 1.0e6) continue;
-            const double u = (u0 + u1) * 0.5;
-            const double v = (v0 + v1) * 0.5;
-            BRepLProp_SLProps properties(surface, u, v, 1, Precision::Confusion());
-            if (!properties.IsNormalDefined()) continue;
-            gp_Dir normal = properties.Normal();
-            if (face.Orientation() == TopAbs_REVERSED) normal.Reverse();
-            const double alignment = normal.Dot(pull);
-            ++analysed;
-            if (alignment < -0.15) ++reverseFacing;
-            else if (alignment > 0.15) ++pullFacing;
-            else ++sideFacing;
+                std::abs(u1 - u0) > 1.0e6 || std::abs(v1 - v0) > 1.0e6 ||
+                std::abs(u1 - u0) < Precision::Confusion() ||
+                std::abs(v1 - v0) < Precision::Confusion()) continue;
+            bool faceSampled = false;
+            for (int iu = 0; iu < 5; ++iu) {
+                for (int iv = 0; iv < 5; ++iv) {
+                    const double u = u0 + (u1 - u0) * (0.1 + 0.2 * iu);
+                    const double v = v0 + (v1 - v0) * (0.1 + 0.2 * iv);
+                    BRepLProp_SLProps properties(surface, u, v, 1, Precision::Confusion());
+                    if (!properties.IsNormalDefined()) continue;
+                    gp_Dir normal = properties.Normal();
+                    if (face.Orientation() == TopAbs_REVERSED) normal.Reverse();
+                    const double alignment = std::max(-1.0, std::min(1.0, normal.Dot(pull)));
+                    const double draft = std::asin(std::abs(alignment)) * 180.0 / M_PI;
+                    ++sampledPoints;
+                    faceSampled = true;
+                    totalDraft += draft;
+                    minimumDraft = std::min(minimumDraft, draft);
+                    maximumDraft = std::max(maximumDraft, draft);
+                    if (alignment < -0.15) ++reverseFacingPoints;
+                    else if (alignment > 0.15) ++pullFacingPoints;
+                    else ++sideFacingPoints;
+                    if (draft < 3.0) ++lowDraftPoints;
+                    if (draft < 1.0) ++nearZeroDraftPoints;
+                }
+            }
+            if (faceSampled) ++analysedFaces;
         }
+        if (sampledPoints == 0) {
+            return env->NewStringUTF("No usable surface-normal samples were found.");
+        }
+        const double averageDraft = totalDraft / sampledPoints;
         const std::string message =
-            "Pull-direction face scan · analysed=" + std::to_string(analysed) +
-            " · reverse-facing candidates=" + std::to_string(reverseFacing) +
-            " · side-facing=" + std::to_string(sideFacing) +
-            " · pull-facing=" + std::to_string(pullFacing) +
-            " · direction=" + std::string(pullAxis == 0 ? "X" : pullAxis == 1 ? "Y" : "Z") +
-            ". Screening only: reverse-facing faces are undercut candidates, not a visibility-certified undercut result.";
+            "Pull direction " + std::string(pullAxis == 0 ? "X" : pullAxis == 1 ? "Y" : "Z") +
+            " · faces sampled=" + std::to_string(analysedFaces) +
+            " · points=" + std::to_string(sampledPoints) +
+            " · reverse-facing points=" + std::to_string(reverseFacingPoints) +
+            " · side-facing points=" + std::to_string(sideFacingPoints) +
+            " · pull-facing points=" + std::to_string(pullFacingPoints) +
+            " · draft angle min/avg/max=" + std::to_string(minimumDraft) + "/" +
+            std::to_string(averageDraft) + "/" + std::to_string(maximumDraft) + " deg" +
+            " · points below 3 deg=" + std::to_string(lowDraftPoints) +
+            " · below 1 deg=" + std::to_string(nearZeroDraftPoints) +
+            ". Screening only: sampled normals do not prove line-of-draw visibility or collisions.";
         return env->NewStringUTF(message.c_str());
     } catch (const Standard_Failure& error) {
         const char* detail = error.GetMessageString();
