@@ -55,6 +55,13 @@ class MainActivity : ComponentActivity() {
             )) {
                 Mould3rHome(
                     displayName = { uri -> queryDisplayName(uri) },
+                    analyzePartingSplit = { axis, offset, done ->
+                        ioExecutor.execute {
+                            val result = runCatching { NativeModelBridge.splitModelByPlane(axis, offset) }
+                                .getOrElse { error -> "BREP split error: ${error.message ?: "unknown error"}" }
+                            runOnUiThread { done(result) }
+                        }
+                    },
                     extractBoundaryEdges = { faceIds, done ->
                         ioExecutor.execute {
                             val edges = runCatching { NativeModelBridge.getSelectedFaceBoundaryEdges(faceIds) }.getOrDefault(floatArrayOf())
@@ -105,7 +112,8 @@ class MainActivity : ComponentActivity() {
 private fun Mould3rHome(
     displayName: (Uri) -> String,
     cacheDocument: (Uri, (Result<Triple<ModelDocumentCache.CachedModel, String, Triple<FloatArray, IntArray, IntArray>>>) -> Unit) -> Unit,
-    extractBoundaryEdges: (IntArray, (FloatArray) -> Unit) -> Unit
+    extractBoundaryEdges: (IntArray, (FloatArray) -> Unit) -> Unit,
+    analyzePartingSplit: (Int, Float, (String) -> Unit) -> Unit
 ) {
     var selectedModel by remember { mutableStateOf<Uri?>(null) }
     var selectedName by remember { mutableStateOf<String?>(null) }
@@ -119,6 +127,8 @@ private fun Mould3rHome(
     var selectedTriangleIndex by remember { mutableStateOf(intArrayOf()) }
     var partingPlaneAxis by remember { mutableStateOf(2) }
     var partingPlaneOffset by remember { mutableStateOf(0f) }
+    var partingSplitStatus by remember { mutableStateOf("") }
+    var isSplitting by remember { mutableStateOf(false) }
     var importStatus by remember { mutableStateOf("No model loaded") }
     var isCopying by remember { mutableStateOf(false) }
     var viewport by remember { mutableStateOf<ModelViewport?>(null) }
@@ -300,8 +310,25 @@ private fun Mould3rHome(
                         },
                         valueRange = -0.9f..0.9f
                     )
-                    Text("Purple outline is a preview plane across the model bounds; it does not split the solid yet.",
+                    Button(
+                        onClick = {
+                            isSplitting = true
+                            partingSplitStatus = "Running OpenCascade BREP split…"
+                            analyzePartingSplit(partingPlaneAxis, partingPlaneOffset) { result ->
+                                partingSplitStatus = result
+                                isSplitting = false
+                            }
+                        },
+                        enabled = !isSplitting,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF493A68))
+                    ) {
+                        Text(if (isSplitting) "Testing…" else "Test real BREP split")
+                    }
+                    Text("The purple outline is the preview. The test runs a real OpenCascade split and reports resulting solid volumes; it does not yet replace the viewport with the two mould halves.",
                         color = Color(0xFF8794A5), fontSize = 10.sp)
+                    if (partingSplitStatus.isNotEmpty()) {
+                        Text(partingSplitStatus, color = MaterialTheme.colorScheme.secondary, fontSize = 11.sp)
+                    }
                 }
             }
 
