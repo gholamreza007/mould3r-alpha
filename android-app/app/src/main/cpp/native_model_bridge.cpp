@@ -19,6 +19,16 @@
 #include <opencascade/TopoDS_Edge.hxx>
 #include <opencascade/TopExp_Explorer.hxx>
 #include <opencascade/TopTools_IndexedMapOfShape.hxx>
+#include <opencascade/BRepAlgoAPI_Splitter.hxx>
+#include <opencascade/BRepBndLib.hxx>
+#include <opencascade/BRepBuilderAPI_MakeFace.hxx>
+#include <opencascade/BRepGProp.hxx>
+#include <opencascade/GProp_GProps.hxx>
+#include <opencascade/TopTools_ListOfShape.hxx>
+#include <opencascade/TopAbs_ShapeEnum.hxx>
+#include <opencascade/gp_Pln.hxx>
+#include <opencascade/gp_Dir.hxx>
+#include <opencascade/gp_Pnt.hxx>
 #endif
 
 namespace {
@@ -196,6 +206,95 @@ Java_com_mould3r_android_NativeModelBridge_getLastMeshFaceIds(
 #endif
 }
 
+
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_mould3r_android_NativeModelBridge_splitModelByPlane(
+    JNIEnv* env, jobject /* thiz */, jint axisValue, jfloat offsetValue) {
+#ifdef MOULD3R_WITH_OCCT
+    std::lock_guard<std::mutex> lock(g_modelMutex);
+    if (!g_lastImportedModel || !g_lastImportedModel->hasShape ||
+        g_lastImportedModel->shape.IsNull()) {
+        return env->NewStringUTF("No native BREP model is loaded.");
+    }
+    if (axisValue < 0 || axisValue > 2 || !std::isfinite(offsetValue)) {
+        return env->NewStringUTF("Invalid parting plane parameters.");
+    }
+    try {
+        Bnd_Box bounds;
+        BRepBndLib::Add(g_lastImportedModel->shape, bounds);
+        if (bounds.IsVoid()) return env->NewStringUTF("Model bounds are empty.");
+        Standard_Real xmin, ymin, zmin, xmax, ymax, zmax;
+        bounds.Get(xmin, ymin, zmin, xmax, ymax, zmax);
+        const double cx = (xmin + xmax) * 0.5;
+        const double cy = (ymin + ymax) * 0.5;
+        const double cz = (zmin + zmax) * 0.5;
+        const double spanX = xmax - xmin;
+        const double spanY = ymax - ymin;
+        const double spanZ = zmax - zmin;
+        const double scale = std::max({spanX, spanY, spanZ, 1.0e-6});
+        const double offset = std::clamp(static_cast<double>(offsetValue), -0.9, 0.9);
+        gp_Pnt origin(cx, cy, cz);
+        gp_Dir normal(0.0, 0.0, 1.0);
+        if (axisValue == 0) {
+            origin.SetX(cx + offset * scale * 0.5);
+            normal = gp_Dir(1.0, 0.0, 0.0);
+        } else if (axisValue == 1) {
+            origin.SetY(cy + offset * scale * 0.5);
+            normal = gp_Dir(0.0, 1.0, 0.0);
+        } else {
+            origin.SetZ(cz + offset * scale * 0.5);
+        }
+        const double halfSpan = std::sqrt(spanX * spanX + spanY * spanY + spanZ * spanZ) * 2.0 + 1.0;
+        const gp_Pln plane(origin, normal);
+        BRepBuilderAPI_MakeFace faceMaker(plane, -halfSpan, halfSpan, -halfSpan, halfSpan);
+        if (!faceMaker.IsDone()) return env->NewStringUTF("Could not construct the cutting plane.");
+        TopTools_ListOfShape arguments;
+        TopTools_ListOfShape tools;
+        arguments.Append(g_lastImportedModel->shape);
+        tools.Append(faceMaker.Face());
+        BRepAlgoAPI_Splitter splitter;
+        splitter.SetArguments(arguments);
+        splitter.SetTools(tools);
+        splitter.SetNonDestructive(true);
+        splitter.Build();
+        if (!splitter.IsDone()) return env->NewStringUTF("OpenCascade could not complete the BREP split.");
+        const TopoDS_Shape result = splitter.Shape();
+        int solidCount = 0;
+        std::vector<double> volumes;
+        for (TopExp_Explorer it(result, TopAbs_SOLID); it.More(); it.Next()) {
+            GProp_GProps properties;
+            BRepGProp::VolumeProperties(it.Current(), properties);
+            const double volume = std::abs(properties.Mass());
+            if (std::isfinite(volume) && volume > 1.0e-9) {
+                ++solidCount;
+                volumes.push_back(volume);
+            }
+        }
+        if (solidCount < 2) {
+            return env->NewStringUTF("Plane did not divide the model into two solids. Move the plane or choose another axis.");
+        }
+        double totalVolume = 0.0;
+        for (double volume : volumes) totalVolume += volume;
+        std::string message = "BREP split successful · solids=" + std::to_string(solidCount) +
+            " · total volume=" + std::to_string(totalVolume);
+        for (size_t i = 0; i < volumes.size(); ++i) {
+            message += " · part " + std::to_string(i + 1) + "=" + std::to_string(volumes[i]);
+        }
+        return env->NewStringUTF(message.c_str());
+    } catch (const Standard_Failure& error) {
+        const char* detail = error.GetMessageString();
+        const std::string message = std::string("OpenCascade split failed: ") +
+            (detail ? detail : "unknown OCCT error");
+        return env->NewStringUTF(message.c_str());
+    } catch (const std::exception& error) {
+        const std::string message = std::string("BREP split failed: ") + error.what();
+        return env->NewStringUTF(message.c_str());
+    }
+#else
+    return env->NewStringUTF("This APK was built without OpenCascade BREP support.");
+#endif
+}
 
 extern "C" JNIEXPORT jfloatArray JNICALL
 Java_com_mould3r_android_NativeModelBridge_getSelectedFaceBoundaryEdges(
