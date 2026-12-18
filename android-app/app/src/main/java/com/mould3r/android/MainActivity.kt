@@ -171,7 +171,7 @@ private fun Mould3rHome(
                         update = { view ->
                             viewport = view
                             view.onTriangleSelected = { selectedTriangleIndex = it }
-                            view.setMesh(meshVertices, meshIndices)
+                            view.setMesh(meshVertices, meshIndices, meshFaceIds)
                         }
                     )
                 } else {
