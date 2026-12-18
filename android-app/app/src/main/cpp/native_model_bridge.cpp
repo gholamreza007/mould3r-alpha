@@ -96,3 +96,36 @@ Java_com_mould3r_android_NativeModelBridge_inspectLocalFile(
         return env->NewStringUTF(message.c_str());
     }
 }
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_mould3r_android_NativeModelBridge_getLastMeshVertices(
+    JNIEnv* env, jobject /* thiz */) {
+#ifdef MOULD3R_WITH_OCCT
+    std::lock_guard<std::mutex> lock(g_modelMutex);
+    if (!g_lastImportedModel || g_lastImportedModel->meshes.empty()) return env->NewFloatArray(0);
+    const auto& values = g_lastImportedModel->meshes.front().vertices;
+    jfloatArray result = env->NewFloatArray(static_cast<jsize>(values.size()));
+    if (result && !values.empty()) env->SetFloatArrayRegion(result, 0, static_cast<jsize>(values.size()), values.data());
+    return result;
+#else
+    return env->NewFloatArray(0);
+#endif
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_mould3r_android_NativeModelBridge_getLastMeshIndices(
+    JNIEnv* env, jobject /* thiz */) {
+#ifdef MOULD3R_WITH_OCCT
+    std::lock_guard<std::mutex> lock(g_modelMutex);
+    if (!g_lastImportedModel || g_lastImportedModel->meshes.empty()) return env->NewIntArray(0);
+    const auto& values = g_lastImportedModel->meshes.front().indices;
+    jintArray result = env->NewIntArray(static_cast<jsize>(values.size()));
+    if (result && !values.empty()) {
+        std::vector<jint> converted(values.begin(), values.end());
+        env->SetIntArrayRegion(result, 0, static_cast<jsize>(converted.size()), converted.data());
+    }
+    return result;
+#else
+    return env->NewIntArray(0);
+#endif
+}
