@@ -64,8 +64,8 @@ class MainActivity : ComponentActivity() {
                                     "Native bridge unavailable: ${error.message ?: "load failed"}"
                                 }
                                 val mesh = if (status.startsWith("Import successful")) {
-                                    NativeModelBridge.getLastMeshVertices() to NativeModelBridge.getLastMeshIndices()
-                                } else FloatArray(0) to IntArray(0)
+                                    Triple(NativeModelBridge.getLastMeshVertices(), NativeModelBridge.getLastMeshIndices(), NativeModelBridge.getLastMeshFaceIds())
+                                } else Triple(FloatArray(0), IntArray(0), IntArray(0))
                                 Triple(model, status, mesh)
                             }
                             runOnUiThread { done(result) }
@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Mould3rHome(
     displayName: (Uri) -> String,
-    cacheDocument: (Uri, (Result<Triple<ModelDocumentCache.CachedModel, String, Pair<FloatArray, IntArray>>>) -> Unit) -> Unit
+    cacheDocument: (Uri, (Result<Triple<ModelDocumentCache.CachedModel, String, Triple<FloatArray, IntArray, IntArray>>>) -> Unit) -> Unit
 ) {
     var selectedModel by remember { mutableStateOf<Uri?>(null) }
     var selectedName by remember { mutableStateOf<String?>(null) }
@@ -105,6 +105,7 @@ private fun Mould3rHome(
     var importSucceeded by remember { mutableStateOf(false) }
     var meshVertices by remember { mutableStateOf(floatArrayOf()) }
     var meshIndices by remember { mutableStateOf(intArrayOf()) }
+    var meshFaceIds by remember { mutableStateOf(intArrayOf()) }
     var selectedTriangleIndex by remember { mutableStateOf(-1) }
     var importStatus by remember { mutableStateOf("No model loaded") }
     var isCopying by remember { mutableStateOf(false) }
@@ -130,6 +131,7 @@ private fun Mould3rHome(
                     importSucceeded = nativeStatus.startsWith("Import successful")
                     meshVertices = mesh.first
                     meshIndices = mesh.second
+                    meshFaceIds = mesh.third
                     selectedTriangleIndex = -1
                 }.onFailure { error ->
                     importStatus = error.message ?: "Could not read selected file"
@@ -164,7 +166,7 @@ private fun Mould3rHome(
                         factory = { context -> ModelViewport(context).also { view ->
                             viewport = view
                             view.onTriangleSelected = { selectedTriangleIndex = it }
-                            view.setMesh(meshVertices, meshIndices)
+                            view.setMesh(meshVertices, meshIndices, meshFaceIds)
                         } },
                         update = { view ->
                             viewport = view
@@ -202,8 +204,8 @@ private fun Mould3rHome(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (selectedTriangleIndex >= 0) "Selected mesh triangle: " + (selectedTriangleIndex + 1)
-                        else "Tap a surface to select it",
+                        if (selectedTriangleIndex >= 0) "Selected face: " + selectedTriangleIndex
+                        else "Tap a CAD surface to select its face",
                         color = if (selectedTriangleIndex >= 0) MaterialTheme.colorScheme.secondary else Color(0xFF9AA6B5),
                         fontSize = 12.sp
                     )
@@ -234,7 +236,7 @@ private fun Mould3rHome(
                 StatusRow("Geometry import", if (importSucceeded) "OpenCascade · import OK" else "Waiting for a valid import")
                 StatusRow("3D viewport and mould tools", "Porting phase")
             }
-            Text("Touch selection currently identifies a triangle in the imported display mesh; CAD face-level selection is a later step.",
+            Text("STEP face selection highlights all display triangles belonging to the selected CAD face.",
                 color = Color(0xFF7F8B99), fontSize = 11.sp)
         }
     }
